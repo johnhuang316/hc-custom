@@ -108,7 +108,7 @@
       "id": "inspector",
       "kind": "mod",
       "title": "檢查模式",
-      "description": "Ctrl+Shift+I：點選或框選畫面任一處、寫下想改什麼，存成標記截圖和資料給 agent 讀",
+      "description": "Ctrl+Shift+I：在畫面上標記多個地方、用編號寫要做的事，複製成 prompt 貼給 agent",
       "keys": {
         "global": {
           "ctrl-shift-i": "mod.open:inspector"
