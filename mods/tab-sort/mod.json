@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "Tab Sort",
+  "overlay": {"kind": "dialog", "width": 540},
+  "palette": [{"title": "Tab Sort · 分頁排序與改名", "command": "mod.open", "args": {"name": "tab-sort"}}]
+}

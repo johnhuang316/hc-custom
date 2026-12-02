@@ -1,0 +1,11 @@
+{
+  "place": "none",
+  "focusable": true,
+  "title": "Manager View",
+  "overlay": {"kind": "dialog", "width": 430},
+  "palette": [{"title":"Manager View · 篩選 Agents 角色","command":"mod.open","args":{"name":"manager-view"}}],
+  "cloned_from": {
+    "name": "agents",
+    "version": "0.1.18"
+  }
+}

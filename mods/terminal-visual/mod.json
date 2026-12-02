@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Terminal 選擇模式",
+  "overlay": { "kind": "popup", "width": 290, "height": 58 }
+}

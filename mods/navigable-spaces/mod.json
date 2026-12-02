@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "focusable": true,
+  "title": "Spaces",
+  "cloned_from": {
+    "name": "spaces",
+    "version": "0.1.18"
+  }
+}

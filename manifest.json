@@ -1,0 +1,37 @@
+{
+  "name": "herdr-suite",
+  "version": "0.1.0",
+  "description": "Shareable Herdr workspace mods for agent navigation, files, tabs, and terminal Vim selection.",
+  "herdr": "0.1.18",
+  "modules": [
+    "manager-view",
+    "agent-hover-card",
+    "navigable-spaces",
+    "navigable-changes",
+    "transfer-files",
+    "herdr-name-tabs",
+    "pane-direction",
+    "tab-sort",
+    "terminal-visual"
+  ],
+  "layout": "manager-workspace",
+  "built_in_dependencies": [
+    "workspace-chrome",
+    "workspace-status",
+    "pane",
+    "changes",
+    "spaces",
+    "tabs",
+    "terminal-search"
+  ],
+  "external_dependencies": [
+    "herdr-app",
+    "herdr-core (hc)",
+    "Python 3 for role metadata and conversation history",
+    "Git for Windows Vim for terminal-visual"
+  ],
+  "optional_assets": {
+    "fonts": "fonts/FiraCodeNerdFontMono-*.ttf",
+    "material_icons": "mods/transfer-files/material-icons/"
+  }
+}

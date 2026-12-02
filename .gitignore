@@ -1,0 +1,6 @@
+# Rewritten by herdr-app on every start / check
+*.d.ts
+jsconfig.json
+# Build output
+*.zip
+dist/

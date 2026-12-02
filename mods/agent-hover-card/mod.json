@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Agent Details",
+  "overlay": {"kind": "popup", "width": 360, "height": 250}
+}

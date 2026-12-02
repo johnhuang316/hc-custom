@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "分割與切換面板",
+  "overlay": { "kind": "dialog", "width": 280 }
+}
