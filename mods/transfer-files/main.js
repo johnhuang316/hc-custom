@@ -4,7 +4,9 @@ import { v_flex, h_flex, Editor, EditorState, ScrollHandle } from "gpui-base";
 import { PanelSearch } from "./panel-search.js";
 import { listEnds } from "./list-ends.js";
 import { materialIcon } from "./material-theme.js";
-import { appHome, checking, spaces, panes, focused, exec, hc, pickFiles, pickFolder, readTextFile, watchFolder, theme, settings, window, nextCommand, openOverlay, run } from "herdr";
+import { fileOp, checkNewName, checkRename } from "./ops.js";
+import { CLIP, takeRequest, openName, openConfirm, openMenu, initOverlay, renderOverlay } from "./ops-ui.js";
+import { appHome, checking, spaces, panes, focused, exec, hc, pickFiles, pickFolder, readTextFile, watchFolder, theme, settings, window, nextCommand, openOverlay, run, props, shared, setShared } from "herdr";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -62,6 +64,7 @@ const PER_FOLDER = 500, TOTAL = 5000;
 const parentOf = path => path.slice(0, Math.max(0,path.lastIndexOf("/")));
 const leafOf = path => path.slice(path.lastIndexOf("/") + 1);
 const DROP_BLUE = "#429DFF";
+const deleteDetail = dir => dir ? "這個資料夾和裡面所有檔案會被永久刪除，無法復原。" : "這個檔案會被永久刪除，無法復原。";
 
 function fullPath(context, relative) {
   if (!relative) return context.cwd;
@@ -113,6 +116,7 @@ async function directory(path, on) {
 
 export default class Files extends View {
   init(_props, cx) {
+    if (props()?.ui) return initOverlay(this, cx);
     this.saved = new Map();
     this.treeScroll = ScrollHandle.new();
     this.panelFocus = cx.focus_handle();
@@ -140,6 +144,13 @@ export default class Files extends View {
           this.panelFocus.focus();
           const index = this.navRows.findIndex(row => row.path === this.cursor);
           if (index >= 0) this.treeScroll.scroll_to_item(index);
+          ctx.notify();
+        } else if (command === "request") {
+          const request = takeRequest();
+          // Closing a dialog hands the keyboard to the pane; take it back once that has happened.
+          await ctx.sleep(30);
+          this.panelFocus.focus();
+          if (request && request.op !== "focus") this.apply(request, ctx);
           ctx.notify();
         }
       }
@@ -410,13 +421,180 @@ export default class Files extends View {
 
   panelMove(e, cx, parent) {
     const {x,y} = e.local_position, {width,height} = e.bounds;
-    if (e.pressed_button !== "left" || x < 0 || y < 0 || x >= width || y >= height) {
+    const outside = x < 0 || y < 0 || x >= width || y >= height;
+    // A row pressed and dragged a few px becomes a move; leaving the panel drops the target.
+    if (this.press) {
+      if (e.pressed_button !== "left") this.endMove(cx);
+      else {
+        if (!this.moving && Math.hypot(e.position.x - this.press.x, e.position.y - this.press.y) > 6) { this.moving = this.press.path; cx.notify(); }
+        if (this.moving && outside) this.setMoveTarget(null, cx);
+      }
+    }
+    if (e.pressed_button !== "left" || outside) {
       if (e.pressed_button !== "left") this.internalDrag = false;
       this.rowPoint = null;
       this.setDrag(null,cx);
     } else if (!this.internalDrag) {
       if (this.rowPoint?.x !== e.position.x || this.rowPoint?.y !== e.position.y) this.setDrag(parent,cx);
     }
+  }
+
+  // --- file operations ---
+
+  // Where new items and pastes go for a row: the folder itself, else its parent.
+  folderFor(path, dir) { return path == null ? "" : dir ? path : parentOf(path); }
+
+  relative(abs) {
+    const norm = s => s.replace(/\\/g, "/").replace(/\/+$/, "");
+    const root = norm(this.context.cwd), p = norm(abs), head = p.slice(0, root.length + 1);
+    const same = /^[A-Za-z]:\//.test(root) ? head.toLowerCase() === (root + "/").toLowerCase() : head === root + "/";
+    return same ? p.slice(root.length + 1) : null;
+  }
+
+  // Keep expanded folders (and their listings) in step with a rename, move or delete.
+  moveFolders(from, to) {
+    for (const folder of [...this.folders]) if (folder === from || folder.startsWith(from + "/")) {
+      this.folders.delete(folder);
+      this.entries.delete(folder);
+      if (to != null) this.folders.add(to + folder.slice(from.length));
+    }
+  }
+
+  async reloadTree(context) {
+    for (const path of ["", ...this.folders]) {
+      if (!this.current(context)) return;
+      try { await this.loadFolder(path, context); } catch { this.folders.delete(path); this.entries.delete(path); }
+    }
+  }
+
+  yank(mode, paths, cx) {
+    const context = this.context;
+    setShared(CLIP, { mode, on: context.on ?? null, paths: paths.map(p => fullPath(context, p)) });
+    const what = paths.length === 1 ? leafOf(paths[0]) : paths.length + " 個項目";
+    context.transferStatus = `${mode === "move" ? "已剪下" : "已複製"} ${what} · 到目標資料夾按 p 貼上`;
+    cx.notify();
+  }
+
+  askCreate(folder, dir) {
+    const where = folder || this.root?.split(/[\\/]/).filter(Boolean).pop() || "";
+    openName(dir ? `在 ${where} 新增資料夾` : `在 ${where} 新增檔案`, "", { op: "create", key: this.context.key, base: folder, dir });
+  }
+
+  askRename(path) {
+    const name = leafOf(path), dot = name.lastIndexOf(".");
+    openName(`重新命名 ${name}`, name, { op: "rename", key: this.context.key, path }, [0, dot > 0 ? dot : name.length]);
+  }
+
+  askDelete(path, dir) {
+    openConfirm(`刪除 ${leafOf(path)}？`, deleteDetail(dir), { op: "delete", key: this.context.key, paths: [path] });
+  }
+
+  menuFor(row) {
+    const key = this.context.key, folder = this.folderFor(row?.path, row?.dir);
+    const create = [
+      { label: "新增檔案", key: "a", name: { title: "新增檔案", value: "" }, request: { op: "create", key, base: folder } },
+      { label: "新增資料夾", name: { title: "新增資料夾", value: "" }, request: { op: "create", key, base: folder, dir: true } },
+    ];
+    const paste = { label: "貼上", key: "p", needsClip: true, request: { op: "paste", key, dest: folder } };
+    if (!row) return [...create, null, paste];
+    const name = leafOf(row.path), dot = name.lastIndexOf(".");
+    return [...create, null,
+      { label: "重新命名", key: "r", name: { title: `重新命名 ${name}`, value: name, select: [0, dot > 0 ? dot : name.length] }, request: { op: "rename", key, path: row.path } },
+      { label: "複製", key: "yy", request: { op: "yank", key, mode: "copy", paths: [row.path] } },
+      { label: "剪下", key: "x", request: { op: "yank", key, mode: "move", paths: [row.path] } },
+      paste, null,
+      { label: "刪除", key: "dd", danger: true, confirm: { title: `刪除 ${name}？`, detail: deleteDetail(row.dir) }, request: { op: "delete", key, paths: [row.path] } }];
+  }
+
+  // Runs a request from a key, the menu, a dialog or a drag, then reloads and selects the result.
+  apply(r, cx) {
+    const context = this.context;
+    if (!context || r.key !== context.key) return;
+    if (r.op === "yank") return this.yank(r.mode, r.paths, cx);
+    // Where the cursor goes after a delete: the next row that survives, else the one before.
+    const gone = p => r.paths?.some(d => p === d || p.startsWith(d + "/"));
+    const rows = this.navRows, at = rows.findIndex(row => gone(row.path));
+    const neighbour = r.op === "delete" ? (rows.slice(at + 1).find(row => !gone(row.path)) ?? rows.slice(0, at).reverse().find(row => !gone(row.path)))?.path : null;
+    cx.spawn(async ctx => {
+      let reveal = null, status = "";
+      try {
+        if (r.op === "create") {
+          const c = checkNewName(r.name);
+          if (c.error) throw new Error(c.error);
+          const rel = r.base ? `${r.base}/${c.relative}` : c.relative, dir = c.dir || Boolean(r.dir);
+          await fileOp("create", { path: fullPath(context, rel), dir }, context.on);
+          reveal = rel; status = `已新增 ${c.relative}${dir ? "/" : ""}`;
+        } else if (r.op === "rename") {
+          const c = checkRename(r.name);
+          if (c.error) throw new Error(c.error);
+          const parent = parentOf(r.path), rel = parent ? `${parent}/${c.name}` : c.name;
+          if (rel === r.path) return;
+          await fileOp("rename", { src: fullPath(context, r.path), dst: fullPath(context, rel) }, context.on);
+          this.moveFolders(r.path, rel);
+          if (this.file === r.path) this.show(null);
+          reveal = rel; status = `已改名為 ${c.name}`;
+        } else if (r.op === "delete") {
+          await fileOp("delete", { paths: r.paths.map(p => fullPath(context, p)) }, context.on);
+          for (const p of r.paths) this.moveFolders(p, null);
+          if (this.file && gone(this.file)) this.show(null);
+          reveal = neighbour; status = `已刪除 ${r.paths.map(leafOf).join("、")}`;
+        } else if (r.op === "paste" || r.op === "move") {
+          const clip = r.op === "paste" ? shared(CLIP) : { mode: "move", on: context.on ?? null, paths: r.paths.map(p => fullPath(context, p)) };
+          if (!clip) return;
+          if ((clip.on ?? null) !== (context.on ?? null)) throw new Error("剪貼簿裡的檔案在另一台機器上；跨機器請用上傳／下載");
+          const moving = clip.mode === "move";
+          const out = await fileOp(moving ? "move" : "copy", { srcs: clip.paths, dst: fullPath(context, r.dest) }, context.on);
+          if (moving) {
+            clip.paths.forEach((src, i) => { const from = this.relative(src), to = this.relative(out[i]); if (from != null) this.moveFolders(from, to); });
+            if (r.op === "paste") setShared(CLIP, null);
+          }
+          reveal = this.relative(out[0]);
+          status = `已${moving ? "移動" : "貼上"} ${out.length === 1 ? leafOf(out[0].replace(/\\/g, "/")) : out.length + " 個項目"} 到 ${r.dest || this.root?.split(/[\\/]/).filter(Boolean).pop() || "/"}`;
+        }
+        if (reveal) for (let p = parentOf(reveal); p; p = parentOf(p)) this.folders.add(p);
+        if (r.dest) this.folders.add(r.dest);
+        await this.reloadTree(context);
+        if (!this.current(context)) return;
+        if (reveal) { this.cursor = reveal; context.reveal = reveal; }
+        context.transferStatus = status;
+        context.catchUp = true;
+      } catch (e) {
+        if (this.current(context)) context.transferStatus = String(e?.message ?? e);
+      } finally { ctx.notify(); }
+    });
+  }
+
+  // Vim-style file keys on the tree: yy copy, x cut, p paste, dd／Delete delete, a new, r／F2 rename.
+  fileKey(key, row, cx) {
+    const now = Date.now(), prev = this.pendingKey && now - this.pendingKey.at < 800 ? this.pendingKey.key : null;
+    this.pendingKey = null;
+    if (!["y", "d", "x", "p", "a", "r", "delete", "f2"].includes(key)) return false;
+    cx.stop_propagation();
+    if ((key === "y" || key === "d") && prev !== key) { this.pendingKey = { key, at: now }; return true; }
+    const k = this.context?.key, folder = this.folderFor(row?.path, row?.dir);
+    if (key === "a") this.askCreate(folder, false);
+    else if (key === "p") { if (shared(CLIP)) this.apply({ op: "paste", key: k, dest: folder }, cx); }
+    else if (!row) return true;
+    else if (key === "y") this.yank("copy", [row.path], cx);
+    else if (key === "x") this.yank("move", [row.path], cx);
+    else if (key === "d" || key === "delete") this.askDelete(row.path, row.dir);
+    else this.askRename(row.path);
+    return true;
+  }
+
+  // A folder the dragged row may move into: not its own folder, not itself or inside it.
+  setMoveTarget(target, cx) {
+    const src = this.moving;
+    const valid = target != null && src && target !== parentOf(src) && target !== src && !target.startsWith(src + "/");
+    const next = valid ? target : null;
+    if (next !== this.moveTarget) { this.moveTarget = next; cx.notify(); }
+  }
+
+  endMove(cx) {
+    const { moving, moveTarget } = this;
+    this.press = this.moving = this.moveTarget = null;
+    if (moving && moveTarget != null) this.apply({ op: "move", key: this.context.key, paths: [moving], dest: moveTarget }, cx);
+    if (moving) cx.notify();
   }
 
   selectRow(row) {
@@ -448,6 +626,7 @@ export default class Files extends View {
     }
     const rows = this.navRows, i = Math.max(0, rows.findIndex(row => row.path === this.cursor));
     const row = rows[i];
+    if (this.fileKey(key, row, cx)) { cx.notify(); return; }
     if (!row || !["j","k","h","l","enter"].includes(key)) return;
     cx.stop_propagation();
     let next = i;
@@ -477,7 +656,7 @@ export default class Files extends View {
       if (out.length >= TOTAL) break;
       const path = prefix ? `${prefix}/${entry.name}` : entry.name, open = this.folders.has(path), mark = this.marks[`${this.root}/${path}`];
       const destination = entry.dir ? path : prefix;
-      const dragHere = entry.dir && this.dragTarget === path;
+      const dragHere = entry.dir && (this.dragTarget === path || (this.moving && this.moveTarget === path));
       const recent = this.context.recent.get(path) > Date.now();
       this.navRows.push({path,id:path,text:path,dir:entry.dir});
       this.cursor ??= path;
@@ -488,11 +667,23 @@ export default class Files extends View {
         .when(!dragHere && this.cursor === path && (this.panelFocus.is_focused() || this.search.editing),
           el => el.bg(t.selected).border_1().border_color(t.accent))
         .when(dragHere, el => el.border_1().border_color(DROP_BLUE).text_color(t.foreground))
+        .when(this.moving === path, el => el.opacity(0.45))
         .on_mouse_move((e,cx) => {
-          if (e.pressed_button === "left" && !this.internalDrag) { this.rowPoint = e.position; this.setDrag(destination,cx); }
+          if (this.moving) this.setMoveTarget(destination, cx);
+          else if (e.pressed_button === "left" && !this.internalDrag) { this.rowPoint = e.position; this.setDrag(destination,cx); }
+        })
+        .on_mouse_down("left", e => { this.press = { path, x: e.position.x, y: e.position.y }; })
+        // on_click also fires for the right button: mark the press so the click is ignored.
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.rightPress = Date.now(); })
+        .on_mouse_up("right", (_e, cx) => {
+          cx.stop_propagation();
+          this.cursor = path;
+          openMenu(this.menuFor({ path, dir: entry.dir }));
+          cx.notify();
         })
         .on_drop((e,cx) => this.drop(e.paths, entry.dir ? path : prefix, cx))
         .on_click((_e, cx) => {
+          if (Date.now() - (this.rightPress ?? 0) < 1000) return;
           this.cursor = path;
           this.panelFocus.focus();
           entry.dir ? this.toggle(path, cx) : this.show(path, cx);
@@ -512,6 +703,7 @@ export default class Files extends View {
   }
 
   render(cx) {
+    if (props()?.ui) return renderOverlay(this);
     if (!checking()) {
       if (key() !== this.context?.key) this.refresh(cx);
       else this.refreshIfDue(cx);
@@ -520,6 +712,7 @@ export default class Files extends View {
     const font = settings();
     const parent = this.file?.split("/").slice(0,-1).join("/") ?? "";
     const dragging = this.dragTarget !== null;
+    const moving = Boolean(this.moving);
     this.navRows = [];
     const rows = this.file ? [] : this.rows("", 0, [], t, !font.dark);
     if (!this.file && !this.navRows.some(r => r.path === this.cursor)) this.cursor = this.navRows[0]?.path;
@@ -529,20 +722,25 @@ export default class Files extends View {
       .on_key_down((e,cx) => this.navigate(e,cx))
       .on_mouse_down("left", () => { this.internalDrag = true; })
       .on_window_mouse_move((e,cx) => this.panelMove(e,cx,parent))
-      .on_window_mouse_up("left", (_e,cx) => { this.internalDrag = false; this.setDrag(null,cx); })
+      .on_window_mouse_up("left", (_e,cx) => { this.internalDrag = false; this.setDrag(null,cx); this.endMove(cx); })
       .on_drop((e,cx) => this.drop(e.paths,parent,cx))
       .child(h_flex().id("files-head").h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .when(dragging, el => el.bg(DROP_BLUE + "38").border_color(DROP_BLUE))
         .when(Boolean(this.file), el => el.child(div().id("files-back").w(20).cursor_pointer().text_color(t.muted).on_click((_e, cx) => { this.show(null); cx.notify(); }).child("←")))
-        .child(div().font_semibold().child(dragging ? "↑ 放開以上傳" : "Files"))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(dragging ? t.foreground : t.dim)
-          .child(dragging ? this.dragTarget || this.root : this.file ?? this.root?.split(/[\\/]/).pop() ?? ""))
-        .when(!dragging && Boolean(this.root),el=>el.child(action("files-upload","上傳","選取 Windows 檔案",cx=>this.transfer("upload",parent,null,cx),t)))
+        .child(div().font_semibold().child(dragging ? "↑ 放開以上傳" : moving ? "↪ 移動 " + leafOf(this.moving) : "Files"))
+        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(dragging || moving ? t.foreground : t.dim)
+          .child(dragging ? this.dragTarget || this.root
+            : moving ? (this.moveTarget == null ? "拖到資料夾上" : "到 " + (this.moveTarget || this.root?.split(/[\\/]/).filter(Boolean).pop() || "/"))
+            : this.file ?? this.root?.split(/[\\/]/).pop() ?? ""))
+        .when(!dragging && !moving && Boolean(this.root) && !this.file, el => el.child(action("files-new","＋","新增檔案（a）",() => this.askCreate("", false),t)))
+        .when(!dragging && !moving && Boolean(this.root),el=>el.child(action("files-upload","上傳","選取 Windows 檔案",cx=>this.transfer("upload",parent,null,cx),t)))
         .when(!dragging && Boolean(this.file),el=>el.child(action("files-download","下載","選擇 Windows 資料夾並下載",cx=>this.transfer("download",this.file,null,cx),t))))
       .when(!this.file && Boolean(this.search.editing || this.search.message), el => el.child(this.search.bar(t)))
       .when(Boolean(this.context?.transferStatus),el=>el.child(div().id("transfer-status").px(10).py(5).text_size(11).text_color(t.muted)
         .tooltip(this.context.transferStatus).truncate().child(this.context.transferStatus)))
       .when(!this.file, el => el.child(v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.treeScroll).p(6)
+        .on_mouse_down("right", (_e, cx) => cx.stop_propagation())
+        .on_mouse_up("right", (_e, cx) => { if (this.root) { cx.stop_propagation(); openMenu(this.menuFor(null)); } })
         .when(dragging, tree => tree.bg(DROP_BLUE + "14")).children(rows)
         .when(Boolean(this.error) || !this.entries.get("")?.length, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))))
         .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total")))))

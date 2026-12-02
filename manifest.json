@@ -39,7 +39,7 @@
       "id": "transfer-files",
       "kind": "mod",
       "title": "Files 面板",
-      "description": "拖放上傳、選位置下載、Material 圖示、Vim 搜尋",
+      "description": "檔案樹：新增、改名、複製、搬移、刪除，拖放上傳、下載、Material 圖示、Vim 搜尋",
       "keys": { "mod:transfer-files": { "ctrl-w": "transfer-files.navigate" } }
     },
     {

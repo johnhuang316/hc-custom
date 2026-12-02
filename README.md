@@ -41,6 +41,7 @@ Windows 版 herdr-app 的客製套件。它把 agent panel、Spaces、Changes、
 - agent-hover-card 是 manager-view 的 hover 卡片：固定寬度、自動換行，依狀態上色，顯示模型、effort、資料夾與位址。
 - navigable-spaces、navigable-changes、transfer-files 提供 Vim 導覽和搜尋。
 - transfer-files 使用 Cursor 的 Material Icon Theme 5.40.0 圖示對應。
+- transfer-files 可以新增、改名、複製、剪下、貼上、刪除檔案和資料夾：用右鍵選單、把項目拖到資料夾上搬移，或用下方的 Vim 按鍵。本機和遠端機器都可用（需要 Python 3）；刪除前會確認，刪除後無法復原。
 - herdr-name-tabs 顯示 Herdr 名稱並支援重新命名。
 - pane-direction 實作 Ctrl+W 後的 pane 導覽與分割。
 - tab-sort 用 j/k 選取，Shift+j/k 排序，並可重新命名和複製名稱。
@@ -53,6 +54,7 @@ Windows 版 herdr-app 的客製套件。它把 agent panel、Spaces、Changes、
 - Ctrl+W 再按 h/j/k/l 切換 panel 或 pane。
 - Ctrl+Shift+V 在 terminal 開啟 Vim 選取模式。
 - terminal 選取模式使用原生 Vim 動作、Ctrl+F、Ctrl+B、yy 和 Esc。
+- Files 面板有焦點時：`a` 新增（結尾加 `/` 建立資料夾，可輸入 `a/b/c.txt`）、`r` 或 F2 改名、`yy` 複製、`x` 剪下、`p` 貼上到選取的資料夾（選到檔案時貼到它所在的資料夾）、`dd` 或 Delete 刪除（Enter 確認）。
 
 ## 套件內容
 
