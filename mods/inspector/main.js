@@ -12,30 +12,60 @@ const RED = "#FF4D4F";
 const MIN_DRAG = 6;
 const SESSION = "inspector.session";
 
-// Draws every numbered box on the screenshot and saves a close-up of each (Windows).
+// Each mark gets its own colour, so boxes that share an edge stay apart, and its
+// number sits inside its own top-left corner (never outside, where it could land in a
+// neighbour or off screen), moved right only if another tag already sits there.
+const COLORS = ["#FF4D4F", "#FA8C16", "#1677FF", "#52C41A", "#9254DE", "#EB2F96", "#13C2C2"];
+// Past the fixed set, step the hue by the golden angle so every mark still differs.
+function hsl(h, s, l) {
+  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = n => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+  return "#" + [f(0), f(8), f(4)].map(v => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+const colorOf = i => i < COLORS.length ? COLORS[i] : hsl((i * 137.508) % 360, 0.75, 0.52);
+const TAG_W = 26, TAG_H = 20;
+function tagSpots(rects) {
+  const placed = [];
+  return rects.map(r => {
+    let x = r.x + 3;
+    const y = r.y + 3;
+    while (placed.some(p => x < p.x + TAG_W + 2 && p.x < x + TAG_W + 2 && y < p.y + TAG_H && p.y < y + TAG_H)) x += TAG_W + 4;
+    placed.push({ x, y });
+    return { x, y };
+  });
+}
+
+// Draws every numbered box and tag on the screenshot, then cuts a close-up of
+// each mark from the marked image, so the close-up shows what was picked (Windows).
 const ANNOTATE = String.raw`
 param($png, $dir, $id, $boxes)
 Add-Type -AssemblyName System.Drawing
 $img = [Drawing.Image]::FromFile($png)
 $bmp = [Drawing.Bitmap]::new($img); $img.Dispose()
-$clean = [Drawing.Bitmap]::new($bmp)
 $g = [Drawing.Graphics]::FromImage($bmp)
-$red = [Drawing.Color]::FromArgb(255, 255, 77, 79)
-$pen = [Drawing.Pen]::new($red, 3); $brush = [Drawing.SolidBrush]::new($red)
-$font = [Drawing.Font]::new("Segoe UI", 13, [Drawing.FontStyle]::Bold)
-foreach ($b in ($boxes | ConvertFrom-Json)) {
-  $g.DrawRectangle($pen, $b.x, $b.y, [Math]::Max(1, $b.w), [Math]::Max(1, $b.h))
-  $label = [string]$b.n
-  $size = $g.MeasureString($label, $font)
-  $g.FillRectangle($brush, $b.x, [Math]::Max(0, $b.y - $size.Height), $size.Width + 6, $size.Height)
-  $g.DrawString($label, $font, [Drawing.Brushes]::White, $b.x + 3, [Math]::Max(0, $b.y - $size.Height))
-  $m = 120
-  $cx = [Math]::Max(0, $b.x - $m); $cy = [Math]::Max(0, $b.y - $m)
-  $cw = [Math]::Min($clean.Width - $cx, $b.w + 2 * $m); $ch = [Math]::Min($clean.Height - $cy, $b.h + 2 * $m)
-  $clean.Clone([Drawing.Rectangle]::new($cx, $cy, $cw, $ch), $clean.PixelFormat).Save("$dir/$id-$($b.n).png", [Drawing.Imaging.ImageFormat]::Png)
+$g.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+$marks = $boxes | ConvertFrom-Json
+foreach ($b in $marks) {
+  $pen = [Drawing.Pen]::new([Drawing.ColorTranslator]::FromHtml($b.c), 3)
+  $g.DrawRectangle($pen, $b.x, $b.y, [Math]::Max(1, $b.w), [Math]::Max(1, $b.h)); $pen.Dispose()
 }
-$g.Dispose(); $clean.Dispose()
-$bmp.Save($png, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+$font = [Drawing.Font]::new("Segoe UI", [float]$marks[0].fs, [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
+$center = [Drawing.StringFormat]::new(); $center.Alignment = 'Center'; $center.LineAlignment = 'Center'
+foreach ($b in $marks) {
+  $tag = [Drawing.RectangleF]::new($b.tx, $b.ty, $b.tw, $b.th)
+  $brush = [Drawing.SolidBrush]::new([Drawing.ColorTranslator]::FromHtml($b.c))
+  $g.FillRectangle($brush, $tag); $brush.Dispose()
+  $g.DrawString([string]$b.n, $font, [Drawing.Brushes]::White, $tag, $center)
+}
+$g.Dispose()
+$bmp.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+foreach ($b in $marks) {
+  $m = 120
+  $x0 = [Math]::Max(0, [Math]::Min($b.x, $b.tx) - $m); $y0 = [Math]::Max(0, [Math]::Min($b.y, $b.ty) - $m)
+  $x1 = [Math]::Min($bmp.Width, $b.x + $b.w + $m); $y1 = [Math]::Min($bmp.Height, $b.y + $b.h + $m)
+  $bmp.Clone([Drawing.Rectangle]::new($x0, $y0, $x1 - $x0, $y1 - $y0), $bmp.PixelFormat).Save("$dir/$id-$($b.n).png", [Drawing.Imaging.ImageFormat]::Png)
+}
+$bmp.Dispose()
 `;
 
 const stamp = d => d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0")
@@ -144,9 +174,11 @@ export default class Inspector extends View {
         const scale = await this.imageScale(png);
         let closeUps = false;
         if (window()?.platform === "windows") {
+          const spots = tagSpots(this.items.map(item => item.rect));
+          const px = v => Math.round(v * scale);
           const boxes = JSON.stringify(this.items.map((item, i) => ({
-            n: i + 1, x: Math.round(item.rect.x * scale), y: Math.round(item.rect.y * scale),
-            w: Math.round(item.rect.width * scale), h: Math.round(item.rect.height * scale) })));
+            n: i + 1, x: px(item.rect.x), y: px(item.rect.y), w: px(item.rect.width), h: px(item.rect.height),
+            tx: px(spots[i].x), ty: px(spots[i].y), tw: px(TAG_W), th: px(TAG_H), fs: px(14), c: colorOf(i) })));
           const r = await exec("powershell", ["-NoProfile", "-Command", `& { ${ANNOTATE} } '${png}' '${dir}' '${id}' '${boxes}'`], { timeout: 30000 });
           closeUps = r.code === 0;
         }
@@ -162,7 +194,7 @@ export default class Inspector extends View {
         const space = spaces().find(s => s.active), tab = space?.tabs.find(t => t.active);
         const short = path => path.replace(home(), "~").replace(/\\/g, "/");
         const prompt = [
-          "我在 Herdr 桌面版（herdr-app）上標記了這些地方，編號對應截圖上的紅框：",
+          "我在 Herdr 桌面版（herdr-app）上標記了這些地方，編號對應截圖上各色框左上角的數字：",
           ...items.map(it => `${it.n}. ${it.block ? it.block.shows : "（不在任何區塊）"}，${it.picked}（x=${it.rect.x} y=${it.rect.y} ${it.rect.width}×${it.rect.height}）`
             + (it.source ? `\n   原始碼：${it.source}` : "") + (it.closeUp ? `\n   局部圖：${short(it.closeUp)}` : "")),
           "",
@@ -208,12 +240,21 @@ export default class Inspector extends View {
     else await exec("sh", ["-c", '(wl-copy || xclip -selection clipboard) < "$1"', "copy", file]).catch(() => null);
   }
 
-  frame(r, color, fill, label) {
+  // A box, with an optional caption above it (inside it when it touches the top).
+  frame(r, color, fill, caption) {
     const z = settings().zoom ?? 1;
     return div().absolute().left(r.x / z).top(r.y / z).w(Math.max(1, r.width / z)).h(Math.max(1, r.height / z))
       .border_2().border_color(color).bg(fill)
-      .when(Boolean(label), el => el.child(div().absolute().left(-2).top(-22).px(7).h(20).rounded(4).bg(color)
-        .text_size(12).font_semibold().text_color("#FFFFFF").flex().items_center().child(label)));
+      .when(Boolean(caption), el => el.child(div().absolute().left(r.y < TAG_H + 4 ? 2 : -2).top(r.y < TAG_H + 4 ? 2 : -TAG_H - 2)
+        .px(7).h(TAG_H).rounded(4).bg(color).text_size(12).font_semibold().text_color("#FFFFFF").flex().items_center().child(caption)));
+  }
+
+  // The numbered tags, placed by tagSpots like on the saved screenshot.
+  tags() {
+    const z = settings().zoom ?? 1;
+    return tagSpots(this.items.map(item => item.rect)).map((spot, i) =>
+      div().absolute().left(spot.x / z).top(spot.y / z).w(TAG_W).h(TAG_H).rounded(4).bg(colorOf(i))
+        .text_size(13).font_semibold().text_color("#FFFFFF").flex().items_center().justify_center().child(String(i + 1)));
   }
 
   panel(t) {
@@ -228,18 +269,17 @@ export default class Inspector extends View {
         .child(div().flex_1().text_size(11.5).text_color(t.dim).child("點一下選區塊、拖曳框選，可以選多個 · Esc 離開不存")))
       .when(this.items.length > 0, el => el.child(v_flex().gap(3).children(this.items.map((item, i) =>
         h_flex().id(`inspect-item-${i}`).gap(8).items_center().text_size(12)
-          .child(div().w(20).h(18).rounded(4).bg(RED).text_color("#FFFFFF").font_semibold().flex().items_center().justify_center().child(String(i + 1)))
+          .child(div().w(20).h(18).rounded(4).bg(colorOf(i)).text_color("#FFFFFF").font_semibold().flex().items_center().justify_center().child(String(i + 1)))
           .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(item.block ? describe(item.block) : "框選範圍"))
           .child(div().id(`inspect-remove-${i}`).px(6).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground))
             .on_mouse_down("left", stop).on_click((_e, cx) => this.remove(i, cx)).child("×"))))))
       .child(Input.new(this.instruction).h(36).px(10).rounded(8).border_1().border_color(t.accent).bg(t.background).text_size(13).text_color(t.foreground))
-      .child(h_flex().gap(8).items_center()
-        .child(div().flex_1().text_size(11.5).text_color(t.dim).child(this.items.length
-          ? "用編號寫要做的事，例如「1 放到 2 上面」· Enter 完成（中文輸入法先按一次確認文字）"
-          : "先在畫面上選至少一個地方"))
-        .when(this.items.length > 0, el => el
-          .child(button("inspect-clear", "清除", false, (_e, cx) => { this.items = []; cx.notify(); }))
-          .child(button("inspect-save", "完成並複製 prompt", true, (_e, cx) => this.save(cx)))));
+      .child(div().w_full().min_w(0).whitespace_normal().line_height("16px").text_size(11.5).text_color(t.dim).child(this.items.length
+        ? "用編號寫要做的事，例如「1 放到 2 上面」· Enter 完成（中文輸入法先按一次確認文字）"
+        : "先在畫面上選至少一個地方"))
+      .when(this.items.length > 0, el => el.child(h_flex().w_full().gap(8).justify_end()
+        .child(button("inspect-clear", "清除", false, (_e, cx) => { this.items = []; cx.notify(); }))
+        .child(button("inspect-save", "完成並複製 prompt", true, (_e, cx) => this.save(cx)))));
   }
 
   render() {
@@ -263,7 +303,8 @@ export default class Inspector extends View {
       // A press the mod doesn't stop drags the whole window overlay away.
       .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); const { x, y } = e.position; this.drag = { x, y }; this.box = { x, y, width: 0, height: 0 }; cx.notify(); })
       .on_mouse_up("left", (e, cx) => this.release(e, cx))
-      .children(this.items.map((item, i) => this.frame(item.rect, RED, RED + "1C", String(i + 1))))
+      .children(this.items.map((item, i) => this.frame(item.rect, colorOf(i), colorOf(i) + "1C", null)))
+      .children(this.tags())
       .when(Boolean(this.hovered) && !this.drag, el => el.child(this.frame(this.hovered.rect, t.accent, t.accent + "14", describe(this.hovered))))
       .when(Boolean(this.drag && this.box), el => el.child(this.frame(this.box, RED, RED + "22", null)))
       .child(h_flex().absolute().left(0).bottom(44 / z).w_full().justify_center().child(this.panel(t)));
