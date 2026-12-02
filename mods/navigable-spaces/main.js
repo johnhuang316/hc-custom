@@ -6,7 +6,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { listEnds } from "./list-ends.js";
-import { spaces, machines, panes, focused, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, checking, nextCommand } from "herdr";
+import { spaces, machines, panes, focused, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, checking, nextCommand } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -81,7 +81,12 @@ export function tone(t, status) {
 export default class Spaces extends View {
   init(_props, cx) {
     this.panelFocus = cx.focus_handle();
-    if (!checking()) cx.spawn(async ctx => {
+    // Opened from the brand bar (or Ctrl+W k on Agents) as a popup: the same list,
+    // keyboard ready, closing once a space is picked. Panel commands stay with the
+    // sidebar copy.
+    this.popup = Boolean(props()?.popup);
+    if (this.popup) this.panelFocus.focus();
+    if (!checking() && !this.popup) cx.spawn(async ctx => {
       for (;;) {
         const command = await nextCommand();
         if (command === "step-left") {
@@ -341,7 +346,8 @@ export default class Spaces extends View {
   openSpace(id) {
     this.cursor = id;
     run("space.select", {id});
-    run("navigable-spaces.focus");
+    if (this.popup) closeOverlay(props().overlay);
+    else run("navigable-spaces.focus");
   }
 
   toggleMachine(machine) {
@@ -627,7 +633,7 @@ export default class Spaces extends View {
 
   render() {
     const t = theme();
-    const collapsed = narrow();
+    const collapsed = narrow() && !this.popup;
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
     const ids = new Set(sp.map(p => p.id));
@@ -653,6 +659,8 @@ export default class Spaces extends View {
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
+      // A popup sizes to its content; give the scrolling list a height to fill.
+      .when(this.popup, el => el.h(480))
       .id("spaces-panel").track_focus(this.panelFocus).focus(s => s.border_1().border_color(t.accent))
       .on_mouse_down("left", () => this.panelFocus.focus())
       .on_key_down((e, cx) => this.navigate(e, cx))
@@ -660,7 +668,7 @@ export default class Spaces extends View {
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child("Spaces"))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14))))
+          .on_click(() => { run("space.new"); if (this.popup) closeOverlay(props().overlay); }).child(svg("mods/workspace-chrome/plus.svg").size(14))))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => {

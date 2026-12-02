@@ -42,6 +42,15 @@
       }
     },
     {
+      "id": "brand-bar",
+      "kind": "mod",
+      "title": "側欄頂列",
+      "description": "Herdr 標誌列加上 Spaces 按鈕，Spaces 清單改成點開的 popup",
+      "requires": [
+        "navigable-spaces"
+      ]
+    },
+    {
       "id": "navigable-changes",
       "kind": "mod",
       "title": "Changes 面板",
@@ -151,14 +160,15 @@
       "id": "manager-workspace",
       "kind": "layout",
       "title": "manager-workspace 版面",
-      "description": "左側 Spaces＋Agents、上方分頁列、右側 Files／Changes",
+      "description": "左側 Agents（Spaces 收進頂列按鈕）、上方分頁列、右側 Files／Changes",
       "file": "config/manager-workspace.json",
       "requires": [
         "manager-view",
         "navigable-spaces",
         "navigable-changes",
         "transfer-files",
-        "herdr-name-tabs"
+        "herdr-name-tabs",
+        "brand-bar"
       ]
     },
     {

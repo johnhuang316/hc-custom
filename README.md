@@ -40,6 +40,7 @@ Windows 版 herdr-app 的客製套件。它把 agent panel、Spaces、Changes、
 - manager-view 顯示 agent 狀態、角色、模型和 effort，支援搜尋、gg、G、j/k。
 - agent-hover-card 是 manager-view 的 hover 卡片：固定寬度、自動換行，依狀態上色，顯示模型、effort、資料夾與位址。
 - navigable-spaces、navigable-changes、transfer-files 提供 Vim 導覽和搜尋。
+- brand-bar 是側欄頂列：Herdr 標誌旁多了 Spaces 按鈕，點開是和原本一樣的 Spaces 清單（popup，選好就關閉）。manager-workspace 版面把側欄的 Spaces 區塊隱藏，讓 Agents 用滿側欄；在 Agents 按 Ctrl+W 再按 k 也會打開這個清單。
 - transfer-files 使用 Cursor 的 Material Icon Theme 5.40.0 圖示對應。
 - transfer-files 可以新增、改名、複製、剪下、貼上、刪除檔案和資料夾：用右鍵選單、把項目拖到資料夾上搬移，或用下方的 Vim 按鍵。本機和遠端機器都可用（需要 Python 3）；刪除前會確認，刪除後無法復原。
 - herdr-name-tabs 顯示 Herdr 名稱並支援重新命名。

@@ -6,7 +6,7 @@ import { initPicker, lastClaudeTurn, panelAgents, renderPicker, roleOf, selected
 import { describeAgent } from "./agent-details.js";
 import { PanelSearch } from "./panel-search.js";
 import { listEnds } from "./list-ends.js";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, hc, checking, nextCommand } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, settings, hc, checking, nextCommand } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -109,7 +109,11 @@ export default class Agents extends View {
           this.returnPane = focused()?.pane;
           openOverlay({mod:"pane-direction",kind:"dialog",width:280,props:{side:"left",source:"manager-view"}});
         } else if (command === "go-to-spaces") {
-          run("navigable-spaces.focus");
+          // With the Spaces block hidden, the list lives in brand-bar's popup: open that.
+          if (find(layout(), "spaces")?.hidden) {
+            const z = settings().zoom ?? 1;
+            openOverlay({ mod: "navigable-spaces", kind: "popup", at: { x: 8 * z, y: 48 * z }, width: 360, height: 480, props: { popup: true } });
+          } else run("navigable-spaces.focus");
         } else if (command === "return") {
           const current = focused();
           const tabPanes = panes().filter(p => p.tab === current?.tab);

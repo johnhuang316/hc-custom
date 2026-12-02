@@ -51,7 +51,10 @@ export default class Tabs extends View {
         const alone = visiblePanes.length === 1 || visiblePanes.some(p => p.zoomed);
         if (command === "go-left") {
           if (find(root, "sidebar")?.hidden) run("layout.show", {id:"sidebar"});
-          run(alone ? "manager-view.focus" : "navigable-spaces.step-left");
+          // Spaces' step-left keeps pane.go from stopping on Spaces; hidden, plain pane.go reaches Agents.
+          if (alone) run("manager-view.focus");
+          else if (find(root, "spaces")?.hidden) run("pane.go", {direction:"left"});
+          else run("navigable-spaces.step-left");
           continue;
         }
         const filesVisible = !find(root, "panel")?.hidden && find(root, "panel-body")?.active === "files";

@@ -1,6 +1,8 @@
 {
   "id": "root",
-  "colors": { "selection": "#856A14" },
+  "colors": {
+    "selection": "#856A14"
+  },
   "cloned_from": {
     "name": "main",
     "version": "0.1.18"
@@ -15,7 +17,7 @@
           "id": "brand",
           "type": "block",
           "content": {
-            "mod": "workspace-chrome"
+            "mod": "brand-bar"
           },
           "size": {
             "px": 46
@@ -35,14 +37,17 @@
               "size": {
                 "weight": 1
               },
-              "min": 90
+              "min": 90,
+              "hidden": true
             },
             {
               "id": "agents",
               "type": "block",
               "content": {
                 "mod": "manager-view",
-                "props": {"sidebar": true}
+                "props": {
+                  "sidebar": true
+                }
               },
               "size": {
                 "weight": 1
@@ -133,7 +138,7 @@
                       "id": "files",
                       "type": "block",
                       "content": {
-                          "mod": "transfer-files"
+                        "mod": "transfer-files"
                       }
                     },
                     {
