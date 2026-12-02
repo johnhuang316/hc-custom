@@ -9,10 +9,16 @@
       "kind": "mod",
       "title": "Agents 面板",
       "description": "依角色篩選、狀態顏色、搜尋、gg/G、j/k、右鍵選單",
-      "requires": ["agent-hover-card"],
+      "requires": [
+        "agent-hover-card"
+      ],
       "keys": {
-        "global": { "ctrl-shift-m": "mod.open:manager-view" },
-        "mod:manager-view": { "ctrl-w": "manager-view.navigate" }
+        "global": {
+          "ctrl-shift-m": "mod.open:manager-view"
+        },
+        "mod:manager-view": {
+          "ctrl-w": "manager-view.navigate"
+        }
       }
     },
     {
@@ -20,14 +26,20 @@
       "kind": "mod",
       "title": "Agent 資訊卡",
       "description": "滑鼠停在 agent 上顯示模型、effort、資料夾",
-      "requires": ["manager-view"]
+      "requires": [
+        "manager-view"
+      ]
     },
     {
       "id": "navigable-spaces",
       "kind": "mod",
       "title": "Spaces 面板",
       "description": "Spaces 列表的 Vim 導覽與搜尋",
-      "keys": { "mod:navigable-spaces": { "ctrl-w": "navigable-spaces.navigate" } }
+      "keys": {
+        "mod:navigable-spaces": {
+          "ctrl-w": "navigable-spaces.navigate"
+        }
+      }
     },
     {
       "id": "navigable-changes",
@@ -40,7 +52,11 @@
       "kind": "mod",
       "title": "Files 面板",
       "description": "檔案樹：新增、改名、複製、搬移、刪除，拖放上傳、下載、Material 圖示、Vim 搜尋",
-      "keys": { "mod:transfer-files": { "ctrl-w": "transfer-files.navigate" } }
+      "keys": {
+        "mod:transfer-files": {
+          "ctrl-w": "transfer-files.navigate"
+        }
+      }
     },
     {
       "id": "herdr-name-tabs",
@@ -53,7 +69,11 @@
       "kind": "mod",
       "title": "Tab Sort",
       "description": "Ctrl+Shift+U：排序分頁、改名、複製名稱",
-      "keys": { "global": { "ctrl-shift-u": "mod.open:tab-sort" } }
+      "keys": {
+        "global": {
+          "ctrl-shift-u": "mod.open:tab-sort"
+        }
+      }
     },
     {
       "id": "pane-direction",
@@ -61,7 +81,9 @@
       "title": "Ctrl+W 視窗操作",
       "description": "Ctrl+W 後按 h/j/k/l 切換 pane 與側欄、v/s 分割",
       "keys": {
-        "global": { "ctrl-w": "mod.open:pane-direction" },
+        "global": {
+          "ctrl-w": "mod.open:pane-direction"
+        },
         "mod:pane-direction": {
           "ctrl-v": "pane-direction.vertical",
           "ctrl-h": "pane-direction.left",
@@ -76,7 +98,22 @@
       "kind": "mod",
       "title": "Terminal Vim 選取模式",
       "description": "Ctrl+Shift+V 用 Vim 瀏覽 terminal 歷史並 yy 複製（需要 Git for Windows 的 Vim）",
-      "keys": { "terminal": { "ctrl-shift-v": "mod.open:terminal-visual" } }
+      "keys": {
+        "terminal": {
+          "ctrl-shift-v": "mod.open:terminal-visual"
+        }
+      }
+    },
+    {
+      "id": "inspector",
+      "kind": "mod",
+      "title": "檢查模式",
+      "description": "Ctrl+Shift+I：點選或框選畫面任一處、寫下想改什麼，存成標記截圖和資料給 agent 讀",
+      "keys": {
+        "global": {
+          "ctrl-shift-i": "mod.open:inspector"
+        }
+      }
     },
     {
       "id": "vim-keys",
@@ -116,7 +153,13 @@
       "title": "manager-workspace 版面",
       "description": "左側 Spaces＋Agents、上方分頁列、右側 Files／Changes",
       "file": "config/manager-workspace.json",
-      "requires": ["manager-view", "navigable-spaces", "navigable-changes", "transfer-files", "herdr-name-tabs"]
+      "requires": [
+        "manager-view",
+        "navigable-spaces",
+        "navigable-changes",
+        "transfer-files",
+        "herdr-name-tabs"
+      ]
     },
     {
       "id": "fonts",
@@ -126,7 +169,14 @@
       "settings": "config/settings.fragment.json"
     }
   ],
-  "built_in_dependencies": ["workspace-chrome", "workspace-status", "pane", "changes", "spaces", "tabs"],
+  "built_in_dependencies": [
+    "workspace-chrome",
+    "workspace-status",
+    "pane",
+    "changes",
+    "spaces",
+    "tabs"
+  ],
   "external_dependencies": [
     "herdr-app",
     "herdr-core (hc)",

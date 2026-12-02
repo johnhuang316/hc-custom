@@ -60,10 +60,15 @@ function Test-SameText($a, $b) {
 }
 
 function Sync-Mods([switch]$CheckDrift) {
-    $mods = @(Get-ChildItem -LiteralPath $repoMods -Directory | ForEach-Object Name)
+    # Herdr docks a mod folder it sees without mod.json into the layout as a panel,
+    # so a new mod waits until its mod.json exists, and mod.json is copied first.
+    $mods = @(Get-ChildItem -LiteralPath $repoMods -Directory | ForEach-Object Name | Where-Object {
+        (Test-Path -LiteralPath (Join-Path $appMods $_)) -or (Test-Path -LiteralPath (Join-Path $repoMods "$_/mod.json"))
+    })
     $src = Get-Files $repoMods $mods
     $dst = Get-Files $appMods $mods
-    $copy = @($src.Keys | Where-Object { -not $dst.ContainsKey($_) -or -not (Test-SameContent $src[$_] $dst[$_]) } | Sort-Object)
+    $copy = @($src.Keys | Where-Object { -not $dst.ContainsKey($_) -or -not (Test-SameContent $src[$_] $dst[$_]) } |
+        Sort-Object { (Split-Path -Leaf $_) -ne "mod.json" }, { $_ })
     $delete = @($dst.Keys | Where-Object { -not $src.ContainsKey($_) } | Sort-Object)
 
     if ($CheckDrift -and -not $Force) {

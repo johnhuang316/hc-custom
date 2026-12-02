@@ -45,6 +45,7 @@ Windows 版 herdr-app 的客製套件。它把 agent panel、Spaces、Changes、
 - herdr-name-tabs 顯示 Herdr 名稱並支援重新命名。
 - pane-direction 實作 Ctrl+W 後的 pane 導覽與分割。
 - tab-sort 用 j/k 選取，Shift+j/k 排序，並可重新命名和複製名稱。
+- inspector 是檢查模式：Ctrl+Shift+I 後點一下選區塊或拖曳框選，輸入想改的地方，按 Enter 存成標記截圖、局部放大圖和 JSON（`~/.config/herdr-app/inspect/`，最新一筆是 `latest.json`），並把摘要複製到剪貼簿，貼給 agent 即可。區塊是依版面設定推算的，截圖才是準確依據。
 - terminal-visual 用 Vim 進入 terminal 選取模式，支援一般 terminal、Codex、Claude Code 和 agy 的歷史。
 
 ## 快捷鍵
@@ -53,6 +54,7 @@ Windows 版 herdr-app 的客製套件。它把 agent panel、Spaces、Changes、
 - Ctrl+Shift+U 開啟 Tab Sort。
 - Ctrl+W 再按 h/j/k/l 切換 panel 或 pane。
 - Ctrl+Shift+V 在 terminal 開啟 Vim 選取模式。
+- Ctrl+Shift+I 進入檢查模式（也可在命令面板搜尋「檢查」）。
 - terminal 選取模式使用原生 Vim 動作、Ctrl+F、Ctrl+B、yy 和 Esc。
 - Files 面板有焦點時：`a` 新增（結尾加 `/` 建立資料夾，可輸入 `a/b/c.txt`）、`r` 或 F2 改名、`yy` 複製、`x` 剪下、`p` 貼上到選取的資料夾（選到檔案時貼到它所在的資料夾）、`dd` 或 Delete 刪除（Enter 確認）。
 

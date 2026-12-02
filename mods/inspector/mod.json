@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "overlay": { "kind": "popup", "width": 10, "height": 10 },
+  "palette": [
+    { "title": "檢查 Herdr 元素（框選並存給 agent）", "command": "mod.open", "args": { "name": "inspector" }, "words": "inspect element 檢查 框選" }
+  ]
+}
