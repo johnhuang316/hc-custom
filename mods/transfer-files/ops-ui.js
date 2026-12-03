@@ -14,9 +14,12 @@ export function post(request) {
   run("transfer-files.request");
 }
 
-export function takeRequest() {
+// Every Files copy (the panel, each file window) hears the command; only the one a
+// request is for takes it: `target` is a file window's overlay id, absent for the panel.
+export function takeRequest(target = null) {
   const request = shared(REQUEST);
-  if (request) setShared(REQUEST, null);
+  if (!request || (request.target ?? null) !== target) return null;
+  setShared(REQUEST, null);
   return request;
 }
 
@@ -24,8 +27,8 @@ export function openName(title, value, request, select) {
   openOverlay({ mod: "transfer-files", kind: "dialog", width: 420, props: { ui: "name", title, value, request, select } });
 }
 
-export function openConfirm(title, detail, request) {
-  openOverlay({ mod: "transfer-files", kind: "dialog", width: 420, props: { ui: "confirm", title, detail, request } });
+export function openConfirm(title, detail, request, yes = "刪除") {
+  openOverlay({ mod: "transfer-files", kind: "dialog", width: 420, props: { ui: "confirm", title, detail, request, yes } });
 }
 
 export function openMenu(items) {
@@ -70,7 +73,7 @@ function button(t, id, label, primary, danger, action) {
 export function renderOverlay(view) {
   const t = theme(), p = props() ?? {};
   // Cancelling still tells the panel, so it takes the keyboard back.
-  const close = () => { closeOverlay(p.overlay); post({ op: "focus" }); };
+  const close = () => { closeOverlay(p.overlay); post({ op: "focus", target: p.request?.target ?? null }); };
   if (p.ui === "menu") {
     const clip = shared(CLIP);
     return v_flex().id("files-menu").track_focus(view.handle).w_full().p(5).bg(t.popover).text_size(12.8)
@@ -106,7 +109,7 @@ export function renderOverlay(view) {
       .child(div().text_size(12.5).text_color(t.muted).whitespace_normal().line_height("18px").child(p.detail ?? ""))
       .child(h_flex().pt(10).gap(8).justify_end()
         .child(button(t, "files-no", "取消", false, false, close))
-        .child(button(t, "files-yes", "刪除", false, true, () => { close(); post(p.request); })));
+        .child(button(t, "files-yes", p.yes ?? "刪除", false, true, () => { close(); post(p.request); })));
   }
   return body
     .on_key_down((e, cx) => { if (e.key === "escape") { close(); cx.stop_propagation(); } })

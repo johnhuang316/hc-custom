@@ -1,12 +1,13 @@
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { PanelSearch } from "./panel-search.js";
 import { listEnds } from "./list-ends.js";
 import { materialIcon } from "./material-theme.js";
-import { fileOp, checkNewName, checkRename } from "./ops.js";
-import { CLIP, takeRequest, openName, openConfirm, openMenu, initOverlay, renderOverlay } from "./ops-ui.js";
-import { appHome, checking, spaces, panes, focused, exec, hc, pickFiles, pickFolder, readTextFile, watchFolder, theme, settings, window, nextCommand, openOverlay, run, props, shared, setShared } from "herdr";
+import { fileOp, checkNewName, checkRename, joinPath } from "./ops.js";
+import { FileViewer, VIEWERS, PONG, viewerKey, WINDOW, windowKey } from "./viewer.js";
+import { CLIP, post, takeRequest, openName, openConfirm, openMenu, initOverlay, renderOverlay } from "./ops-ui.js";
+import { appHome, checking, spaces, panes, focused, exec, hc, pickFiles, pickFolder, watchFolder, theme, settings, window, nextCommand, openOverlay, run, props, shared, setShared } from "herdr";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -59,19 +60,13 @@ function location() {
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
 }
 const key = () => JSON.stringify(location());
-const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
 const PER_FOLDER = 500, TOTAL = 5000;
 const parentOf = path => path.slice(0, Math.max(0,path.lastIndexOf("/")));
 const leafOf = path => path.slice(path.lastIndexOf("/") + 1);
 const DROP_BLUE = "#429DFF";
 const deleteDetail = dir => dir ? "這個資料夾和裡面所有檔案會被永久刪除，無法復原。" : "這個檔案會被永久刪除，無法復原。";
 
-function fullPath(context, relative) {
-  if (!relative) return context.cwd;
-  const windows = /^[A-Za-z]:[\\/]|^\\\\/.test(context.cwd);
-  const sep = windows ? "\\" : "/";
-  return context.cwd.replace(windows ? /[\\/]+$/ : /\/+$/, "") + sep + relative.split("/").join(sep);
-}
+const fullPath = (context, relative) => joinPath(context.cwd, relative);
 
 function action(id, label, hint, fn, t) {
   return div().id(id).px(7).py(2).rounded(5).flex_none().cursor_pointer().text_color(t.muted)
@@ -116,6 +111,7 @@ async function directory(path, on) {
 
 export default class Files extends View {
   init(_props, cx) {
+    if (props()?.ui === "file") { this.viewer = new FileViewer(this, cx); return; }
     if (props()?.ui) return initOverlay(this, cx);
     this.saved = new Map();
     this.treeScroll = ScrollHandle.new();
@@ -147,10 +143,11 @@ export default class Files extends View {
           ctx.notify();
         } else if (command === "request") {
           const request = takeRequest();
+          if (!request) continue;
           // Closing a dialog hands the keyboard to the pane; take it back once that has happened.
           await ctx.sleep(30);
           this.panelFocus.focus();
-          if (request && request.op !== "focus") this.apply(request, ctx);
+          if (request.op !== "focus") this.apply(request, ctx);
           ctx.notify();
         }
       }
@@ -230,16 +227,15 @@ export default class Files extends View {
     const visiting = next !== this.context?.key;
     if (visiting) {
       if (this.context) {
-        this.saved.set(this.context.key, { folders: this.folders, file: this.file });
+        this.saved.set(this.context.key, { folders: this.folders });
         this.context.watch?.pending?.cancel();
       }
       const saved = this.saved.get(next);
       this.context = { key: next, cwd, on, dirtyAt: 0, reads: new Map(), recent: new Map() }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
       this.dragTarget = null;
       this.cursor = null;
-      this.pending = new Set(); this.marks = {}; this.show(null); this.error = null; this.limited = false;
+      this.pending = new Set(); this.marks = {}; this.error = null; this.limited = false;
       this.loading = false;
-      if (saved?.file) this.show(saved.file, cx);
     }
     const context = this.context;
     const now = Date.now();
@@ -322,27 +318,29 @@ export default class Files extends View {
     cx.notify();
   }
 
-  show(path, cx) {
-    this.lastG = 0;
-    this.search.editing = 0;
-    this.search.message = "";
-    this.code?.release(); this.code = null; this.file = path; this.fileError = null;
-    if (!path || !cx) return;
-    const context = this.context, root = this.root, on = this.on;
-    cx.spawn(async cx => {
-      try {
-        const text = await readTextFile(`${root}/${path}`, { on });
-        if (this.file !== path || !this.current(context)) return;
-        if (text === null) { this.fileError = "This file is no longer available"; return; }
-        if (text.includes("\0")) { this.fileError = "Binary file · no text preview"; return; }
-        const t = theme(), ext = path.includes(".") ? path.split(".").pop() : "txt";
-        this.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: true,
-          value: text.length > 400000 ? text.slice(0, 400000) + "\n… (file truncated)" : text,
-          syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
-      } catch { if (this.file === path && this.current(context)) this.fileError = "Cannot preview this file (binary, too large, or unreadable)"; }
-      finally { cx.notify(); }
+  // Opens a file in its own window over the work area (viewer.js); one window per file.
+  openFile(path, cx) {
+    const context = this.context, full = fullPath(context, path);
+    const key = viewerKey(context.on ?? null, full);
+    cx.spawn(async ctx => {
+      // A window closed by a reload or a restart leaves its entry behind: only an
+      // entry whose window answers a ping counts as open.
+      const id = (shared(VIEWERS) ?? {})[key];
+      if (id) {
+        setShared(PONG, null);
+        post({ op: "ping", target: id });
+        await ctx.sleep(400);
+        if (shared(PONG) === id) { context.transferStatus = `${leafOf(path)} 已經在視窗中開著`; ctx.notify(); return; }
+        const open = { ...(shared(VIEWERS) ?? {}) };
+        delete open[key];
+        setShared(VIEWERS, open);
+      }
+      openOverlay({ mod: "transfer-files", kind: "window", key: windowKey(key), ...WINDOW,
+        props: { ui: "file", root: context.cwd, on: context.on ?? null, path } });
     });
   }
+
+  close() { this.viewer?.close(); }
 
   transfer(mode, relative, paths, cx) {
     const context = this.context;
@@ -374,7 +372,6 @@ export default class Files extends View {
               const leaf = /^[A-Za-z]:[\\/]|^\\\\/.test(saved) ? saved.split(/[\\/]/).pop() : leafOf(saved);
               const path = relative ? relative + "/" + leaf : leaf;
               for (let p = relative; p; p = parentOf(p)) this.folders.add(p);
-              if (this.file) this.show(null);
               active.reads.set(relative, (active.reads.get(relative) ?? 0) + 1);
               active.recent.delete(path);
               active.recent.set(path, Date.now() + 4500);
@@ -531,12 +528,10 @@ export default class Files extends View {
           if (rel === r.path) return;
           await fileOp("rename", { src: fullPath(context, r.path), dst: fullPath(context, rel) }, context.on);
           this.moveFolders(r.path, rel);
-          if (this.file === r.path) this.show(null);
           reveal = rel; status = `已改名為 ${c.name}`;
         } else if (r.op === "delete") {
           await fileOp("delete", { paths: r.paths.map(p => fullPath(context, p)) }, context.on);
           for (const p of r.paths) this.moveFolders(p, null);
-          if (this.file && gone(this.file)) this.show(null);
           reveal = neighbour; status = `已刪除 ${r.paths.map(leafOf).join("、")}`;
         } else if (r.op === "paste" || r.op === "move") {
           const clip = r.op === "paste" ? shared(CLIP) : { mode: "move", on: context.on ?? null, paths: r.paths.map(p => fullPath(context, p)) };
@@ -603,27 +598,13 @@ export default class Files extends View {
   }
 
   navigate(e, cx) {
-    if (!this.search.editing && (this.panelFocus.is_focused() || this.code) && listEnds(this, e, cx, last => {
-      if (this.code) {
-        const offset = last ? this.code.value().length : 0;
-        this.code.set_selected_range({start:offset, end:offset});
-      } else {
-        const row = this.navRows[last ? this.navRows.length - 1 : 0];
-        if (row) this.selectRow(row);
-      }
+    if (!this.search.editing && this.panelFocus.is_focused() && listEnds(this, e, cx, last => {
+      const row = this.navRows[last ? this.navRows.length - 1 : 0];
+      if (row) this.selectRow(row);
     })) return;
-    if (!this.file && this.search.key(e, cx)) return;
+    if (this.search.key(e, cx)) return;
     if (e.modifiers.control || e.modifiers.alt || e.modifiers.platform || e.modifiers.shift) return;
     const key = e.key;
-    if (this.file) {
-      if (key !== "h") return;
-      cx.stop_propagation();
-      this.context.reveal = this.cursor = this.file;
-      this.show(null);
-      this.panelFocus.focus();
-      cx.notify();
-      return;
-    }
     const rows = this.navRows, i = Math.max(0, rows.findIndex(row => row.path === this.cursor));
     const row = rows[i];
     if (this.fileKey(key, row, cx)) { cx.notify(); return; }
@@ -639,7 +620,7 @@ export default class Files extends View {
         if (parent >= 0) next = parent;
       }
     } else if (!row.dir) {
-      this.show(row.path,cx);
+      this.openFile(row.path, cx);
     } else if (!this.folders.has(row.path)) {
       this.toggle(row.path,cx);
     } else if (rows[i+1] && parentOf(rows[i+1].path) === row.path) {
@@ -686,7 +667,7 @@ export default class Files extends View {
           if (Date.now() - (this.rightPress ?? 0) < 1000) return;
           this.cursor = path;
           this.panelFocus.focus();
-          entry.dir ? this.toggle(path, cx) : this.show(path, cx);
+          entry.dir ? this.toggle(path, cx) : this.openFile(path, cx);
           cx.notify();
         })
         .child(entry.dir ? svg(`mods/transfer-files/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
@@ -703,6 +684,7 @@ export default class Files extends View {
   }
 
   render(cx) {
+    if (this.viewer) return this.viewer.render();
     if (props()?.ui) return renderOverlay(this);
     if (!checking()) {
       if (key() !== this.context?.key) this.refresh(cx);
@@ -710,12 +692,12 @@ export default class Files extends View {
     }
     const t = theme();
     const font = settings();
-    const parent = this.file?.split("/").slice(0,-1).join("/") ?? "";
+    const parent = "";
     const dragging = this.dragTarget !== null;
     const moving = Boolean(this.moving);
     this.navRows = [];
-    const rows = this.file ? [] : this.rows("", 0, [], t, !font.dark);
-    if (!this.file && !this.navRows.some(r => r.path === this.cursor)) this.cursor = this.navRows[0]?.path;
+    const rows = this.rows("", 0, [], t, !font.dark);
+    if (!this.navRows.some(r => r.path === this.cursor)) this.cursor = this.navRows[0]?.path;
     return v_flex().id("files").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(dragging ? DROP_BLUE : t.border).text_color(t.foreground).text_size(13)
       .when(dragging, el => el.border_dashed())
       .track_focus(this.panelFocus).focus(s => s.border_color(t.accent))
@@ -726,26 +708,21 @@ export default class Files extends View {
       .on_drop((e,cx) => this.drop(e.paths,parent,cx))
       .child(h_flex().id("files-head").h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .when(dragging, el => el.bg(DROP_BLUE + "38").border_color(DROP_BLUE))
-        .when(Boolean(this.file), el => el.child(div().id("files-back").w(20).cursor_pointer().text_color(t.muted).on_click((_e, cx) => { this.show(null); cx.notify(); }).child("←")))
         .child(div().font_semibold().child(dragging ? "↑ 放開以上傳" : moving ? "↪ 移動 " + leafOf(this.moving) : "Files"))
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(dragging || moving ? t.foreground : t.dim)
           .child(dragging ? this.dragTarget || this.root
             : moving ? (this.moveTarget == null ? "拖到資料夾上" : "到 " + (this.moveTarget || this.root?.split(/[\\/]/).filter(Boolean).pop() || "/"))
-            : this.file ?? this.root?.split(/[\\/]/).pop() ?? ""))
-        .when(!dragging && !moving && Boolean(this.root) && !this.file, el => el.child(action("files-new","＋","新增檔案（a）",() => this.askCreate("", false),t)))
-        .when(!dragging && !moving && Boolean(this.root),el=>el.child(action("files-upload","上傳","選取 Windows 檔案",cx=>this.transfer("upload",parent,null,cx),t)))
-        .when(!dragging && Boolean(this.file),el=>el.child(action("files-download","下載","選擇 Windows 資料夾並下載",cx=>this.transfer("download",this.file,null,cx),t))))
-      .when(!this.file && Boolean(this.search.editing || this.search.message), el => el.child(this.search.bar(t)))
+            : this.root?.split(/[\\/]/).pop() ?? ""))
+        .when(!dragging && !moving && Boolean(this.root), el => el.child(action("files-new","＋","新增檔案（a）",() => this.askCreate("", false),t)))
+        .when(!dragging && !moving && Boolean(this.root),el=>el.child(action("files-upload","上傳","選取 Windows 檔案",cx=>this.transfer("upload",parent,null,cx),t))))
+      .when(Boolean(this.search.editing || this.search.message), el => el.child(this.search.bar(t)))
       .when(Boolean(this.context?.transferStatus),el=>el.child(div().id("transfer-status").px(10).py(5).text_size(11).text_color(t.muted)
         .tooltip(this.context.transferStatus).truncate().child(this.context.transferStatus)))
-      .when(!this.file, el => el.child(v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.treeScroll).p(6)
+      .child(v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.treeScroll).p(6)
         .on_mouse_down("right", (_e, cx) => cx.stop_propagation())
         .on_mouse_up("right", (_e, cx) => { if (this.root) { cx.stop_propagation(); openMenu(this.menuFor(null)); } })
         .when(dragging, tree => tree.bg(DROP_BLUE + "14")).children(rows)
         .when(Boolean(this.error) || !this.entries.get("")?.length, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))))
-        .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total")))))
-      .when(Boolean(this.file), el => el.child(this.code
-        ? Editor.new(this.code).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0)
-        : div().p(12).text_color(t.dim).child(this.fileError || "Loading file…")));
+        .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total"))));
   }
 }

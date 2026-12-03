@@ -43,6 +43,7 @@ Windows 版 herdr-app 的客製套件。它把 agent panel、Spaces、Changes、
 - brand-bar 是側欄頂列：Herdr 標誌旁多了 Spaces 按鈕，點開是和原本一樣的 Spaces 清單（popup，選好就關閉）。manager-workspace 版面把側欄的 Spaces 區塊隱藏，讓 Agents 用滿側欄；在 Agents 按 Ctrl+W 再按 k 也會打開這個清單。
 - transfer-files 使用 Cursor 的 Material Icon Theme 5.40.0 圖示對應。
 - transfer-files 可以新增、改名、複製、剪下、貼上、刪除檔案和資料夾：用右鍵選單、把項目拖到資料夾上搬移，或用下方的 Vim 按鍵。本機和遠端機器都可用（需要 Python 3）；刪除前會確認，刪除後無法復原。
+- 在 transfer-files 點檔案（或按 `l`／Enter）會在畫面中央開一個檔案視窗，可以拖著標題列移動。`i` 用內建編輯器修改、Ctrl+S 儲存、Ctrl+Q 或「完成」結束編輯；`v` 改用真正的 Vim 開同一個檔案（在 Herdr 的 peek 浮窗裡，可以直接打字；本機用 Git for Windows 的 Vim，遠端用該機器的 vim），`:wq` 離開後浮窗自動關閉。存檔前會檢查檔案是否在你編輯時被別人改過，原本的 CRLF／LF 會保留。
 - herdr-name-tabs 顯示 Herdr 名稱並支援重新命名。
 - pane-direction 實作 Ctrl+W 後的 pane 導覽與分割。
 - tab-sort 用 j/k 選取，Shift+j/k 排序，並可重新命名和複製名稱。
@@ -58,6 +59,7 @@ Windows 版 herdr-app 的客製套件。它把 agent panel、Spaces、Changes、
 - Ctrl+Shift+I 進入檢查模式（也可在命令面板搜尋「檢查」），Esc 不存直接離開。
 - terminal 選取模式使用原生 Vim 動作、Ctrl+F、Ctrl+B、yy 和 Esc。
 - Files 面板有焦點時：`a` 新增（結尾加 `/` 建立資料夾，可輸入 `a/b/c.txt`）、`r` 或 F2 改名、`yy` 複製、`x` 剪下、`p` 貼上到選取的資料夾（選到檔案時貼到它所在的資料夾）、`dd` 或 Delete 刪除（Enter 確認）。
+- 檔案視窗：`i` 編輯、Ctrl+S 儲存、Ctrl+Q 或「完成」結束編輯、`v` 用 Vim 開、Esc 關閉視窗（沒在編輯時）。Vim 用 `:wq` 存檔離開、`:q!` 不存離開，離開後浮窗自動關閉。
 
 ## 套件內容
 

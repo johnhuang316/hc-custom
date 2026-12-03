@@ -60,10 +60,12 @@
       "id": "transfer-files",
       "kind": "mod",
       "title": "Files 面板",
-      "description": "檔案樹：新增、改名、複製、搬移、刪除，拖放上傳、下載、Material 圖示、Vim 搜尋",
+      "description": "檔案樹：新增、改名、複製、搬移、刪除；檔案在獨立視窗開啟，可簡單編輯（i、Ctrl+S、Ctrl+Q）或用 Vim 開（v）；拖放上傳、下載、Material 圖示、Vim 搜尋",
       "keys": {
         "mod:transfer-files": {
-          "ctrl-w": "transfer-files.navigate"
+          "ctrl-w": "transfer-files.navigate",
+          "ctrl-s": "transfer-files.save",
+          "ctrl-q": "transfer-files.done"
         }
       }
     },
