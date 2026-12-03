@@ -422,8 +422,14 @@ export default class Agents extends View {
 
   status(t, a, compact = false) {
     const color = statusColor(t, a.status);
-    if (!compact) return div().flex_none().px(6).h(18).rounded(5).bg(color + "20")
-      .text_size(10.5).font_semibold().text_color(color).flex().items_center().child(STATUS[a.status] ?? "Unknown");
+    if (!compact) return div().flex_none().relative().overflow_hidden().px(6).h(18).rounded(5).bg(color + "20")
+      .text_size(10.5).font_semibold().text_color(color).flex().items_center().child(STATUS[a.status] ?? "Unknown")
+      // Working: a breathing border and a soft sweep, both native loops (no timers, stop when hidden).
+      .when(a.status === "working", el => el
+        .child(div().absolute().inset_0().rounded(5).border_1().border_color(color)
+          .loop("opacity", { from: 0.25, to: 1, period: 1400 }))
+        .child(div().absolute().top(0).h(18).w(14).bg(color + "33")
+          .loop("left", { from: -14, to: 56, period: 2200 })));
     if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(color).spin(900);
     if (a.status === "blocked") return div().size(14).flex_none().rounded(4).bg(color + "26").text_size(10.5).font_bold().text_color(color).flex().items_center().justify_center().child("!");
     // Idle: a ring; done: a dot.
