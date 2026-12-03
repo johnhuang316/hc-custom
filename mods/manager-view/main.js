@@ -64,6 +64,21 @@ function statusColor(theme, state) {
   const light = channel(0) * .299 + channel(2) * .587 + channel(4) * .114 > 150;
   return (light ? LIGHT_STATUS : DARK_STATUS)[state] ?? theme.muted;
 }
+// Pinned gets its own colour, gold: apart from every status colour (Working blue,
+// Pending amber, Done green, Idle violet).
+function pinColor(theme) {
+  const hex = (theme.chrome ?? "").replace("#", "");
+  const channel = i => parseInt(hex.slice(i, i + 2), 16);
+  const light = channel(0) * .299 + channel(2) * .587 + channel(4) * .114 > 150;
+  return light ? "#946200" : "#F2C14E";
+}
+// The tint and left bar a pinned row (strong) or its sub-agent row (soft) wears.
+function pinMark(el, theme, strong) {
+  const gold = pinColor(theme);
+  return el.relative().bg(gold + (strong ? "17" : "0B"))
+    .child(div().absolute().left(0).top(strong ? 7 : 6).w(strong ? 3 : 2).h(strong ? 16 : 14).rounded(2).bg(strong ? gold : gold + "90"));
+}
+
 // A sub-agent without a pane isn't in agents(): its raw word, error counting as
 // blocked. It's never done: it reports to its parent, and the parent's done is the news.
 // A kept sub-agent (one with a pane) is in agents() too: it keeps its own status, done included.
@@ -348,7 +363,7 @@ export default class Agents extends View {
     });
   }
 
-  subRow(t, s, shown) {
+  subRow(t, s, shown, pinned = false) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const pic = icon(k.program, 14, t.foreground);
@@ -362,6 +377,7 @@ export default class Agents extends View {
       .gap(0)
       .items_center()
       .text_size(12.5)
+      .when(pinned, (el) => pinMark(el, t, false))
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
       .on_click(() => this.openTerminal(k.address))
@@ -482,7 +498,7 @@ export default class Agents extends View {
       const r = this.navRow(row(a, i, subs), t, {id:a.address, address:a.address, parent:group, branch:subs.length > 0,
         text:this.displayName(terminalByAddress.get(a.address) ?? a)});
       if (this.folded.has(a.address)) return [r];
-      return [r, ...subs.map(s => this.navRow(this.subRow(t, s, shown), t,
+      return [r, ...subs.map(s => this.navRow(this.subRow(t, s, shown, Boolean(a.pinned)), t,
         {id:"sub-"+a.address+"-"+s.t.address,address:s.t.address,parent:a.address,text:this.displayName(s.t)}))];
     };
 
@@ -583,6 +599,7 @@ export default class Agents extends View {
         .rounded(8)
         .items_center()
         .gap(9)
+        .when(isPinned, (el) => pinMark(el, t, true))
         .when(a.focused, (el) => el.bg(t.selected))
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
@@ -631,9 +648,11 @@ export default class Agents extends View {
           open ? this.folded.add(g.id) : this.folded.delete(g.id);
           cx.notify();
         })
-        .child(div().truncate().text_color(g.status ? statusColor(t,g.status) : t.dim).child(this.search.label(g.label, t)))
-        .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
-        .child(div().flex_1())
+        .when(g.id === "pinned", (el) => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(pinColor(t))))
+        .child(div().truncate().when(g.id === "pinned", el => el.font_semibold())
+          .text_color(g.id === "pinned" ? pinColor(t) : g.status ? statusColor(t,g.status) : t.dim).child(this.search.label(g.label, t)))
+        .when(byPriority || !open || g.id === "pinned", (el) => el.child(div().text_color(g.id === "pinned" ? pinColor(t) + "AA" : t.dim).child(String(g.members.length))))
+        .child(div().flex_1().when(g.id === "pinned" && open, el => el.h(1).mx(4).bg(pinColor(t) + "40")))
         .when(!open, (el) => el
           .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
