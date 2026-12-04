@@ -438,6 +438,8 @@ export default class Agents extends View {
 
   status(t, a, compact = false) {
     const color = statusColor(t, a.status);
+    // Plain programs (a service, a shell) report no status: show nothing rather than "Unknown".
+    if (!compact && !STATUS[a.status]) return div().flex_none();
     if (!compact) return div().flex_none().relative().overflow_hidden().px(6).h(18).rounded(5).bg(color + "20")
       .text_size(10.5).font_semibold().text_color(color).flex().items_center().child(STATUS[a.status] ?? "Unknown")
       // Working: a breathing border and a soft sweep, both native loops (no timers, stop when hidden).
