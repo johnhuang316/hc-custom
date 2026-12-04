@@ -2,7 +2,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { initPicker, lastClaudeTurn, panelAgents, renderPicker, roleOf, selectedRoles, startRoles } from "./roles.js";
+import { initPicker, lastClaudeTurn, panelAgents, renderPicker, roleOf, selectedRoles, startRoles, hiddenSets, isHidden, HIDDEN } from "./roles.js";
 import { describeAgent } from "./agent-details.js";
 import { PanelSearch } from "./panel-search.js";
 import { listEnds } from "./list-ends.js";
@@ -463,6 +463,10 @@ export default class Agents extends View {
     this.listed = new Map(attached.map((a) => [a.address, a.status]));
     const inventory = terminals();
     let list = panelAgents(inventory, attached);
+    // Hidden with the Spaces list's eyes: pinned ones too, and their sub-agents with them.
+    const hiddenBy = hiddenSets();
+    const hiddenCount = list.filter(a => isHidden(a, hiddenBy)).length;
+    list = list.filter(a => !isHidden(a, hiddenBy));
     const terminalByAddress = new Map(inventory.map(term => [term.address,term]));
     for (const address of this.detailCache.keys()) if (!terminalByAddress.has(address)) this.detailCache.delete(address);
     this.migratePins(inventory);
@@ -702,9 +706,19 @@ export default class Agents extends View {
       )
       .when(Boolean(this.search.editing || this.search.message), el => el.child(this.search.bar(t)))
       .when(list.length === 0 && !collapsed, (el) =>
-        el.child(div().px(12).text_size(12).text_color(t.dim).child(roles.length ? "沒有符合所選角色的 agent。" : "目前沒有 agent 回報狀態。")),
+        el.child(div().px(12).text_size(12).text_color(t.dim).child(roles.length ? "沒有符合所選角色的 agent。" : hiddenCount ? "其他 agent 都已隱藏。" : "目前沒有 agent 回報狀態。")),
       )
       .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().track_scroll(this.navScroll).mode("always").children(rows))
+      // Hidden agents are easy to forget: say so, and offer them back.
+      .when(hiddenCount > 0 && !collapsed, el => el.child(h_flex().id("ag-hidden").h(28).flex_none().mx(8).mb(4).px(8).gap(7).items_center().rounded(7)
+        .text_size(11.5).text_color(t.dim).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("在 Spaces 清單用眼睛開關個別機器或 space")
+        .on_click((_e, cx) => { setShared(HIDDEN, null); cx.notify(); })
+        .child(svg("mods/navigable-spaces/eye-off.svg").size(13).flex_none())
+        .child(div().flex_1().child(`已隱藏 ${hiddenCount} 個 agent`))
+        .child(div().flex_none().text_color(t.muted).child("全部顯示"))))
+      .when(hiddenCount > 0 && collapsed, el => el.child(h_flex().id("ag-hidden-rail").h(24).flex_none().justify_center().items_center()
+        .text_color(t.dim).tooltip(`已隱藏 ${hiddenCount} 個 agent`).child(svg("mods/navigable-spaces/eye-off.svg").size(12))))
       .when(collapsed, (el) =>
         el.child(
           h_flex()

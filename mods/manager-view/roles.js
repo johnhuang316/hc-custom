@@ -21,6 +21,18 @@ function session(t) {
 
 const machineOf = address => address.includes("/") ? address.slice(0, address.indexOf("/")) : "";
 
+// Agents the person hid with the eyes in the Spaces list: every agent of a hidden
+// machine ("" is this computer), and every agent of a hidden space. Kept in shared
+// state, so the Spaces list (which sets it) and this panel agree.
+export const HIDDEN = "agents.hidden";
+export function hiddenSets() {
+  const h = shared(HIDDEN) ?? {};
+  return { machines: new Set(h.machines ?? []), spaces: new Set(h.spaces ?? []) };
+}
+export function isHidden(a, sets = hiddenSets()) {
+  return sets.machines.has(machineOf(a.address)) || sets.spaces.has(a.space);
+}
+
 // agents() covers desktop panes. Core sessions started by hc may have none.
 export function panelAgents(inventory, attached = agents()) {
   const listed = new Set(attached.map(a => a.address));
@@ -115,13 +127,16 @@ export function initPicker(view, cx) {
 
 export function renderPicker(view) {
   const inventory = terminals();
+  const sets = hiddenSets();
   const t = theme(), items = panelAgents(inventory), byAddress = new Map(inventory.map(a => [a.address, a]));
+  // Per role: [shown, shown and working, hidden by the Spaces list's eyes].
   const counts = new Map();
+  let hiddenTotal = 0;
   for (const a of items) {
     const role = roleOf(byAddress.get(a.address), view.records);
-    const n = counts.get(role) ?? [0, 0];
-    n[0]++;
-    if (a.status === "working") n[1]++;
+    const n = counts.get(role) ?? [0, 0, 0];
+    if (isHidden(a, sets)) { n[2]++; hiddenTotal++; }
+    else { n[0]++; if (a.status === "working") n[1]++; }
     counts.set(role, n);
   }
   const known = Object.values(view.records).flatMap(r => r.known);
@@ -146,13 +161,14 @@ export function renderPicker(view) {
     })
     .child(div().text_size(16).font_semibold().child("Manager View"))
     .child(div().text_color(t.muted).child("選擇側欄要顯示的角色"))
+    .when(hiddenTotal > 0, el => el.child(div().text_size(12).text_color(t.dim).child(`已隱藏 ${hiddenTotal} 個 agent，在 Spaces 清單用眼睛開關`)))
     .child(v_flex().id("role-list").h(Math.min(320, rows.length * 32)).overflow_y_scrollbar().children(rows.map((r,i) => {
-      const n = counts.get(r) ?? [0,0];
+      const n = counts.get(r) ?? [0,0,0];
       return h_flex().id("role-"+r).h(32).flex_none().px(8).items_center().gap(8).rounded(5)
         .bg(i === view.cursor ? t.selected : t.popover).hover(s => s.bg(t.hover))
         .on_click((_e,cx) => { view.cursor=i; flip(r); cx.notify(); })
         .child(view.checked.has(r) ? "☑" : "☐").child(div().flex_1().child(caption(r)))
-        .child(div().text_color(t.muted).child(n[0]+" 位 · "+n[1]+" 工作中"));
+        .child(div().text_color(t.muted).child(n[0]+" 位 · "+n[1]+" 工作中" + (n[2] ? " · 隱藏 "+n[2] : "")));
     })))
     .child(h_flex().justify_between().child(button("all","顯示全部",() => finish([])))
       .child(button("apply","套用",() => finish([...view.checked]))));

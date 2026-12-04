@@ -41,6 +41,7 @@ Windows 版 herdr-app 的客製套件。它把 agent panel、Spaces、Changes、
 - agent-hover-card 是 manager-view 的 hover 卡片：固定寬度、自動換行，依狀態上色，顯示模型、effort、資料夾與位址。
 - navigable-spaces、navigable-changes、transfer-files 提供 Vim 導覽和搜尋。
 - brand-bar 是側欄頂列：Herdr 標誌旁多了 Spaces 按鈕，點開是和原本一樣的 Spaces 清單（popup，選好就關閉）。manager-workspace 版面把側欄的 Spaces 區塊隱藏，讓 Agents 用滿側欄；在 Agents 按 Ctrl+W 再按 k 也會打開這個清單。
+- Spaces 清單每台機器和每個 space 旁有眼睛：關掉後，那台機器或那個 space 的 agent 就不會出現在 Agents（釘選的也一樣，子 agent 跟著隱藏），也不算進 Manager View 的數量和 agent 切換順序。Agents 底部會顯示「已隱藏 N 個 · 全部顯示」。底部狀態列的 agent 數量和 Herdr 的通知不受影響。
 - transfer-files 使用 Cursor 的 Material Icon Theme 5.40.0 圖示對應。
 - transfer-files 可以新增、改名、複製、剪下、貼上、刪除檔案和資料夾：用右鍵選單、把項目拖到資料夾上搬移，或用下方的 Vim 按鍵。本機和遠端機器都可用（需要 Python 3）；刪除前會確認，刪除後無法復原。
 - 在 transfer-files 點檔案（或按 `l`／Enter）會在畫面中央開一個檔案視窗，可以拖著標題列移動。`i` 用內建編輯器修改、Ctrl+S 儲存、Ctrl+Q 或「完成」結束編輯；`v` 改用真正的 Vim 開同一個檔案（在 Herdr 的 peek 浮窗裡，可以直接打字；本機用 Git for Windows 的 Vim，遠端用該機器的 vim），`:wq` 離開後浮窗自動關閉。存檔前會檢查檔案是否在你編輯時被別人改過，原本的 CRLF／LF 會保留。

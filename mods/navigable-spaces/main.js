@@ -78,6 +78,26 @@ export function tone(t, status) {
   return t[status] ?? t.unknown;
 }
 
+// The eyes: hide a machine's or a space's agents from the Agents list (manager-view
+// reads the same shared key). A machine is keyed by name, "" for this computer.
+const HIDDEN = "agents.hidden";
+const hiddenState = () => { const h = shared(HIDDEN) ?? {}; return { machines: h.machines ?? [], spaces: h.spaces ?? [] }; };
+function toggleHidden(kind, key) {
+  const h = hiddenState(), list = new Set(h[kind]);
+  list.has(key) ? list.delete(key) : list.add(key);
+  const next = { ...h, [kind]: [...list] };
+  setShared(HIDDEN, next.machines.length || next.spaces.length ? next : null);
+}
+// The eye button; presses stop here so they don't start a drag or open the space.
+function eye(id, hidden, tip, t, onToggle) {
+  const stop = (_e, cx) => cx.stop_propagation();
+  return div().id(id).flex_none().p(2).rounded(4).cursor_pointer()
+    .text_color(hidden ? t.blocked : t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
+    .on_mouse_down("left", stop).on_mouse_up("left", stop)
+    .on_click((_e, cx) => { cx.stop_propagation(); onToggle(); cx.notify(); })
+    .child(svg(`mods/navigable-spaces/${hidden ? "eye-off" : "eye"}.svg`).size(12));
+}
+
 export default class Spaces extends View {
   init(_props, cx) {
     this.panelFocus = cx.focus_handle();
@@ -499,6 +519,9 @@ export default class Spaces extends View {
               .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
+          .child(eye(`machine-eye-${m ?? "local"}`, hiddenState().machines.includes(m ?? ""),
+            hiddenState().machines.includes(m ?? "") ? `顯示 ${m ?? "這台電腦"} 的 agent` : `在 Agents 隱藏 ${m ?? "這台電腦"} 的所有 agent`,
+            t, () => toggleHidden("machines", m ?? "")))
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
@@ -611,8 +634,12 @@ export default class Spaces extends View {
           .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
           .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(spaceAvatar(w.name))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
-          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
-      );
+          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
+          .child(eye(`space-eye-${w.id}`, hiddenState().spaces.includes(w.id),
+            hiddenState().spaces.includes(w.id) ? `顯示 ${w.name} 的 agent` : `在 Agents 隱藏 ${w.name} 的 agent`,
+            t, () => toggleHidden("spaces", w.id))),
+      )
+      .when(hiddenState().spaces.includes(w.id) || hiddenState().machines.includes(w.machine ?? ""), el => el.opacity(0.5));
   }
 
   compact({ w, i }, t) {
@@ -627,6 +654,7 @@ export default class Spaces extends View {
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => this.openSpace(w.id))
+      .when(hiddenState().spaces.includes(w.id) || hiddenState().machines.includes(w.machine ?? ""), el => el.opacity(0.45))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
       .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
