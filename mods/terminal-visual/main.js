@@ -1,16 +1,16 @@
 import { View, div } from "gpui-kit";
-import { appHome, checking, closeOverlay, exec, focused, hc, openOverlay, panes, props, run, terminals, theme, window } from "herdr";
+import { appHome, checking, closeOverlay, exec, focused, hc, home, openOverlay, panes, props, run, terminals, theme } from "herdr";
+import { findVim, isWindows, platform, pythonCommand } from "./platform.js";
 
-async function resolveVim() {
-  const platform = window()?.platform;
-  const shell = platform === "windows" ? "powershell.exe" : "sh";
-  const args = platform === "windows"
-    ? ["-NoProfile", "-NonInteractive", "-Command", "$paths=@('C:/Program Files/Git/usr/bin/vim.exe','C:/Program Files (x86)/Git/usr/bin/vim.exe',(Join-Path $env:LOCALAPPDATA 'Programs/Git/usr/bin/vim.exe')); $paths | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1"]
-    : ["-c", "command -v vim || command -v nvim"];
-  const found = await exec(shell, args, {timeout:3000});
-  const path = found.code === 0 ? found.stdout.trim().split(/\r?\n/)[0] : "";
-  if (path) return path;
-  throw new Error("找不到 Vim。請安裝 Git for Windows，或把 vim 加入 PATH。");
+async function resolveHc() {
+  if (isWindows()) return "";
+  const r = await exec("sh", [
+    "-c",
+    'command -v hc || for p in "$1/.local/bin/hc" "$1/.local/share/herdr-core/current/Contents/MacOS/herdr-core" /opt/homebrew/bin/hc /usr/local/bin/hc; do [ -x "$p" ] && { printf "%s\\n" "$p"; break; }; done',
+    "hc",
+    home(),
+  ], { timeout: 3000 });
+  return r.code === 0 ? r.stdout.trim().split(/\r?\n/)[0] : "";
 }
 
 function conversation(term) {
@@ -69,9 +69,12 @@ export default class TerminalVisual extends View {
           session = conversation({...live, report:live.status, program:term.program});
         }
       }
-      const vim = await resolveVim();
+      const [vim, hcPath] = await Promise.all([
+        findVim(null, { timeout: 3000, windowsError: "找不到 Vim。請安裝 Git for Windows，或把 vim 加入 PATH。" }),
+        resolveHc(),
+      ]);
       const options = {source, cols:term.cols, at, history:scroll ? Math.max(0,scroll.total-scroll.len) : 0,
-        top:scroll?.offset ?? 0, session};
+        top:scroll?.offset ?? 0, session, platform:platform() ?? "", python:pythonCommand(), ...(hcPath ? {hc:hcPath} : {})};
       const literal = JSON.stringify(options).replace(/'/g, "''");
       const result = await hc(["run","--bg","--rm","--no-parent","--no-notify","--label","herdr.copy-mode=vim",
         "--",vim,"-Nu","NONE","-i","NONE","-n","-M","-X","--noplugin","--cmd",

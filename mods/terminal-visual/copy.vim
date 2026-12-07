@@ -1,7 +1,15 @@
 " A scratch buffer backed by a terminal snapshot. Load no files, modelines,
 " user configuration, viminfo, swap, or plugins from the source workspace.
 set nocompatible nomodeline noswapfile nobackup noundofile encoding=utf-8
-set shell=/usr/bin/sh shellcmdflag=-c
+let s:platform = get(get(g:, 'herdr_copy', {}), 'platform', '')
+if empty(s:platform)
+  let s:platform = (has('win32') || has('win64') || has('win32unix')) ? 'windows' : (has('mac') || has('macunix') ? 'macos' : 'linux')
+endif
+if s:platform ==# 'windows'
+  set shell=/usr/bin/sh shellcmdflag=-c
+else
+  set shell=/bin/sh shellcmdflag=-c
+endif
 setlocal buftype=nofile bufhidden=wipe nobuflisted modifiable
 set wrap nolinebreak nonumber norelativenumber noshowmode noshowcmd laststatus=2
 set shortmess+=I selection=inclusive virtualedit=onemore
@@ -14,8 +22,13 @@ highlight EndOfBuffer ctermfg=8 guifg=#4A4D50
 highlight CopyCursor ctermbg=11 ctermfg=0 guibg=#F4CA4F guifg=#151512
 highlight StatusLine cterm=NONE gui=NONE guifg=#F4CA4F guibg=#25272B
 
+function! s:Hc() abort
+  let hc = get(g:herdr_copy, 'hc', '')
+  return empty(hc) ? exepath('hc') : hc
+endfunction
+
 function! s:Read(lines) abort
-  let cmd = shellescape(exepath('hc')) . ' read --json ' . shellescape(g:herdr_copy.source)
+  let cmd = shellescape(s:Hc()) . ' read --json ' . shellescape(g:herdr_copy.source)
   if a:lines > 0
     let cmd .= ' --lines ' . a:lines
   endif
@@ -30,11 +43,11 @@ function! s:Conversation(session) abort
   let request = shellescape(json_encode(a:session))
   let machine = matchstr(g:herdr_copy.source, '^[^/]\+\ze/')
   if empty(machine)
-    let python = exepath('python')
+    let python = exepath(get(g:herdr_copy, 'python', 'python'))
     if empty(python) | return [] | endif
     let cmd = shellescape(python) . ' -I ' . shellescape(s:reader) . ' ' . request
   else
-    let cmd = shellescape(exepath('hc')) . ' exec --on ' . shellescape(machine)
+    let cmd = shellescape(s:Hc()) . ' exec --on ' . shellescape(machine)
           \ . ' -i -- python3 -I - ' . request . ' < ' . shellescape(s:reader)
   endif
   let history = systemlist(cmd)
@@ -62,13 +75,27 @@ function! s:Cursor() abort
   let w:copy_cursor = matchaddpos('CopyCursor', [[line('.'),col('.'),max([1,strlen(matchstr(strpart(getline('.'),col('.')-1),'^.'))])]], 15)
 endfunction
 
-" Keep text off the command line; PowerShell reads UTF-8 from standard input.
+" Keep text off the command line; write UTF-8 through standard input.
 function! s:CopyExit() abort
-  let script = '[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); Set-Clipboard -Value ([Console]::In.ReadToEnd()) -ErrorAction Stop'
-  call system('powershell.exe -NoProfile -NonInteractive -Command ' . shellescape(script), getreg('z', 1))
-  if v:shell_error
-    echohl ErrorMsg | echo 'Windows 剪貼簿寫入失敗，可以再按 yy' | echohl None
-    return
+  if s:platform ==# 'windows'
+    let script = '[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); Set-Clipboard -Value ([Console]::In.ReadToEnd()) -ErrorAction Stop'
+    call system('powershell.exe -NoProfile -NonInteractive -Command ' . shellescape(script), getreg('z', 1))
+    if v:shell_error
+      echohl ErrorMsg | echo 'Windows 剪貼簿寫入失敗，可以再按 yy' | echohl None
+      return
+    endif
+  elseif s:platform ==# 'macos'
+    call system('LC_ALL=en_US.UTF-8 /usr/bin/pbcopy', getreg('z', 1))
+    if v:shell_error
+      echohl ErrorMsg | echo '剪貼簿寫入失敗，可以再按 yy' | echohl None
+      return
+    endif
+  else
+    call system('wl-copy 2>/dev/null || xclip -selection clipboard', getreg('z', 1))
+    if v:shell_error
+      echohl ErrorMsg | echo '剪貼簿寫入失敗，可以再按 yy' | echohl None
+      return
+    endif
   endif
   qall!
 endfunction
@@ -123,6 +150,7 @@ endfunction
 xnoremap <expr> t <SID>Till(0)
 xnoremap <expr> T <SID>Till(1)
 
+if exists('g:herdr_copy')
 try
   let s:cols = max([1,g:herdr_copy.cols])
   let s:screen = split(s:Read(0).text, "\n", 1)
@@ -163,6 +191,7 @@ try
 catch
   call setline(1,'無法開啟 terminal 快照：' . v:exception)
 endtry
+endif
 setlocal nomodified nomodifiable readonly
 autocmd CursorMoved,WinEnter * call <SID>Cursor()
 if exists('*echoraw')
