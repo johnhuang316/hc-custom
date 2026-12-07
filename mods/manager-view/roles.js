@@ -13,7 +13,9 @@ function session(t) {
   if (!app) return null;
   const argv = [...(t.foreground?.argv ?? []), ...(t.argv ?? [])];
   const i = argv.findIndex(v => ["resume", "--resume", "--session-id", "--conversation-id"].includes(v));
-  const id = t.report?.session_id ?? t.report?.session?.value ?? t.report?.session ?? t.labels?.session_id ?? (i >= 0 ? argv[i + 1] : null);
+  // Windows wrappers pass the whole command as one string ("cmd /c claude.cmd … --resume <id>").
+  const inline = argv.join(" ").match(/(?:^|\s)(?:resume|--resume|--session-id|--conversation-id)[\s=]+([\w-]{8,150})(?=\s|$)/);
+  const id = t.report?.session_id ?? t.report?.session?.value ?? t.report?.session ?? t.labels?.session_id ?? (i >= 0 ? argv[i + 1] : inline?.[1] ?? null);
   const sid = typeof id === "string" && /^[\w-]{1,150}$/.test(id) ? id : null;
   if (!sid && app !== "claude") return null;
   return {address:t.address, app, sid, pids:[t.foreground?.pid, t.pid].filter(Number.isInteger)};

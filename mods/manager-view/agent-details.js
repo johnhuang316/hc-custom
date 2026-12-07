@@ -1,7 +1,9 @@
 const effortWord = "(minimal|none|low|medium|high|xhigh|extra high|max|ultra)";
 const codexFooter = new RegExp("^\\s*((?:gpt-|codex-|o[1-9]\\b)[\\w.-]*)\\s+" + effortWord + "\\b", "i");
 const claudeBanner = new RegExp("^\\s*[▝▘▗▖▟▙▛▜▌▐█▀▄ ]*\\s*((?:Opus|Sonnet|Haiku)\\s+[\\w.-]+)\\s+with\\s+" + effortWord + "\\s+effort\\b", "i");
-const agyFooter = new RegExp("^\\s*\\? for shortcuts\\s+(.+?)\\s*[·•]\\s*" + effortWord + "\\s*$", "i");
+// agy's bottom line: a hint on the left ("? for shortcuts", "esc to cancel", …), then far
+// right "<model> · <effort>", sometimes followed by " · N task(s) · /tasks".
+const agyFooter = new RegExp("\\s{2,}([A-Za-z][\\w .()-]*?)\\s*[·•]\\s*" + effortWord + "\\b", "i");
 
 function field(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;

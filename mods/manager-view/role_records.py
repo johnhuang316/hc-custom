@@ -16,13 +16,73 @@ def read(path, as_json=False):
         return None
 
 
+def parent_map():
+    """pid -> parent pid for every process, or {} if it can't be read."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        class Entry(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                        ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                        ("szExeFile", ctypes.c_char * 260)]
+        k32 = ctypes.windll.kernel32
+        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        snap = k32.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
+        if snap in (None, wintypes.HANDLE(-1).value):
+            return {}
+        parents, entry = {}, Entry()
+        entry.dwSize = ctypes.sizeof(Entry)
+        try:
+            ok = k32.Process32First(snap, ctypes.byref(entry))
+            while ok:
+                parents[entry.th32ProcessID] = entry.th32ParentProcessID
+                ok = k32.Process32Next(snap, ctypes.byref(entry))
+        finally:
+            k32.CloseHandle(snap)
+        return parents
+    import subprocess
+    try:
+        out = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    parents = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            parents[int(parts[0])] = int(parts[1])
+    return parents
+
+
+def descends(pid, ancestors, parents):
+    for _ in range(32):
+        if pid in ancestors:
+            return True
+        pid = parents.get(pid)
+        if not pid:
+            return False
+    return False
+
+
 def claude_session(directory, item):
-    for pid in item.get("pids", []):
-        if isinstance(pid, int) and pid > 0:
-            record = read(directory / "sessions" / f"{pid}.json", True)
-            if isinstance(record, dict) and record.get("pid") == pid and record.get("sessionId"):
+    pids = [pid for pid in item.get("pids", []) if isinstance(pid, int) and pid > 0]
+    for pid in pids:
+        record = read(directory / "sessions" / f"{pid}.json", True)
+        if isinstance(record, dict) and record.get("pid") == pid and record.get("sessionId"):
+            return record["sessionId"]
+    if item.get("sid"):
+        return item["sid"]
+    # The terminal's process is a wrapper (cmd.exe, a launcher script); Claude's record
+    # is named after claude itself, somewhere below it.
+    if pids:
+        parents = parent_map()
+        for path in (directory / "sessions").glob("*.json"):
+            record = read(path, True)
+            if isinstance(record, dict) and isinstance(record.get("pid"), int) and record.get("sessionId") \
+                    and descends(record["pid"], set(pids), parents):
                 return record["sessionId"]
-    return item.get("sid")
+    return None
 
 
 def last_claude_turn(item):
