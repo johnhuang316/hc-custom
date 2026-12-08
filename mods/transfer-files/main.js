@@ -7,7 +7,7 @@ import { materialIcon } from "./material-theme.js";
 import { fileOp, checkNewName, checkRename, joinPath } from "./ops.js";
 import { isWindows, isWindowsPath, pythonCommand } from "./platform.js";
 import { FileViewer, VIEWERS, PONG, viewerKey, WINDOW, windowKey } from "./viewer.js";
-import { CLIP, post, takeRequest, openName, openConfirm, openMenu, initOverlay, renderOverlay } from "./ops-ui.js";
+import { CLIP, post, takeRequest, overlayClosed, openName, openConfirm, openMenu, initOverlay, renderOverlay } from "./ops-ui.js";
 import { appHome, checking, spaces, panes, focused, exec, hc, pickFiles, pickFolder, watchFolder, theme, settings, window, nextCommand, openOverlay, run, props, shared, setShared } from "herdr";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
@@ -233,7 +233,7 @@ export default class Files extends View {
       const saved = this.saved.get(next);
       this.context = { key: next, cwd, on, dirtyAt: 0, reads: new Map(), recent: new Map() }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
       this.dragTarget = null;
-      this.cursor = null;
+      this.cursor = null; this.selected = new Set(); this.anchor = null;
       this.pending = new Set(); this.marks = {}; this.error = null; this.limited = false;
       this.loading = false;
     }
@@ -340,7 +340,10 @@ export default class Files extends View {
     });
   }
 
-  close() { this.viewer?.close(); }
+  close() {
+    this.viewer?.close();
+    if (props()?.ui && props().ui !== "file") overlayClosed(props().request?.target ?? null);
+  }
 
   transfer(mode, relative, paths, cx) {
     const context = this.context;
@@ -423,7 +426,13 @@ export default class Files extends View {
     if (this.press) {
       if (e.pressed_button !== "left") this.endMove(cx);
       else {
-        if (!this.moving && Math.hypot(e.position.x - this.press.x, e.position.y - this.press.y) > 6) { this.moving = this.press.path; cx.notify(); }
+        if (!this.moving && Math.hypot(e.position.x - this.press.x, e.position.y - this.press.y) > 6) {
+          const grabbed = this.press.path;
+          if (!(this.selected?.size > 1 && this.selected.has(grabbed))) this.selectOnly(grabbed);
+          this.moving = grabbed;
+          this.movingPaths = this.selection();
+          cx.notify();
+        }
         if (this.moving && outside) this.setMoveTarget(null, cx);
       }
     }
@@ -464,6 +473,51 @@ export default class Files extends View {
     }
   }
 
+  // --- selection: this.selected (paths), this.anchor for Shift ranges, this.cursor as before.
+
+  // The selected paths in list order, or just the cursor's; a path inside another
+  // selected folder is dropped, so nothing is handled twice.
+  selection() {
+    const order = this.navRows.map(r => r.path);
+    const picked = this.selected?.size > 1 && this.selected.has(this.cursor)
+      ? order.filter(path => this.selected.has(path)) : (this.cursor ? [this.cursor] : []);
+    return picked.filter(path => !picked.some(other => other !== path && path.startsWith(other + "/")));
+  }
+
+  selectOnly(path) {
+    this.selected = new Set(path ? [path] : []);
+    this.anchor = this.cursor = path;
+  }
+
+  // Every row from the anchor to `path`, in list order (either direction).
+  selectRange(path) {
+    const order = this.navRows.map(r => r.path);
+    const a = order.indexOf(this.anchor ?? path), b = order.indexOf(path);
+    if (a < 0 || b < 0) return this.selectOnly(path);
+    this.selected = new Set(order.slice(Math.min(a, b), Math.max(a, b) + 1));
+    this.cursor = path;
+  }
+
+  toggleSelect(path) {
+    const next = new Set(this.selected?.size > 1 || this.selected?.has(this.cursor) ? this.selected : [this.cursor].filter(Boolean));
+    next.has(path) ? next.delete(path) : next.add(path);
+    if (!next.size) next.add(path);
+    this.selected = next;
+    this.anchor = this.cursor = path;
+  }
+
+  // A click on a row: select, Shift extends, Ctrl toggles, a double click opens.
+  clickRow(e, path, dir, cx) {
+    this.panelFocus.focus();
+    if (e.click_count >= 2) {
+      this.selectOnly(path);
+      dir ? this.toggle(path, cx) : this.openFile(path, cx);
+    } else if (e.modifiers.shift) this.selectRange(path);
+    else if (e.modifiers.control || e.modifiers.platform) this.toggleSelect(path);
+    else this.selectOnly(path);
+    cx.notify();
+  }
+
   yank(mode, paths, cx) {
     const context = this.context;
     setShared(CLIP, { mode, on: context.on ?? null, paths: paths.map(p => fullPath(context, p)) });
@@ -482,8 +536,13 @@ export default class Files extends View {
     openName(`重新命名 ${name}`, name, { op: "rename", key: this.context.key, path }, [0, dot > 0 ? dot : name.length]);
   }
 
-  askDelete(path, dir) {
-    openConfirm(`刪除 ${leafOf(path)}？`, deleteDetail(dir), { op: "delete", key: this.context.key, paths: [path] });
+  askDelete(paths) {
+    const rows = this.navRows, one = paths.length === 1;
+    const anyDir = paths.some(path => rows.find(r => r.path === path)?.dir);
+    const names = paths.slice(0, 6).map(leafOf).join("、") + (paths.length > 6 ? ` 等 ${paths.length} 項` : "");
+    openConfirm(one ? `刪除 ${leafOf(paths[0])}？` : `刪除 ${paths.length} 個項目？`,
+      one ? deleteDetail(anyDir) : `${names}。${anyDir ? "包含資料夾，裡面的檔案也會一起" : "會"}永久刪除，無法復原。`,
+      { op: "delete", key: this.context.key, paths });
   }
 
   menuFor(row) {
@@ -494,6 +553,12 @@ export default class Files extends View {
     ];
     const paste = { label: "貼上", key: "p", needsClip: true, request: { op: "paste", key, dest: folder } };
     if (!row) return [...create, null, paste];
+    const many = this.selection();
+    if (many.length > 1) return [...create, null,
+      { label: `複製 ${many.length} 個`, key: "yy", request: { op: "yank", key, mode: "copy", paths: many } },
+      { label: `剪下 ${many.length} 個`, key: "x", request: { op: "yank", key, mode: "move", paths: many } },
+      paste, null,
+      { label: `刪除 ${many.length} 個`, key: "dd", danger: true, request: { op: "ask-delete", key, paths: many } }];
     const name = leafOf(row.path), dot = name.lastIndexOf(".");
     return [...create, null,
       { label: "重新命名", key: "r", name: { title: `重新命名 ${name}`, value: name, select: [0, dot > 0 ? dot : name.length] }, request: { op: "rename", key, path: row.path } },
@@ -508,6 +573,7 @@ export default class Files extends View {
     const context = this.context;
     if (!context || r.key !== context.key) return;
     if (r.op === "yank") return this.yank(r.mode, r.paths, cx);
+    if (r.op === "ask-delete") return this.askDelete(r.paths);
     // Where the cursor goes after a delete: the next row that survives, else the one before.
     const gone = p => r.paths?.some(d => p === d || p.startsWith(d + "/"));
     const rows = this.navRows, at = rows.findIndex(row => gone(row.path));
@@ -550,7 +616,7 @@ export default class Files extends View {
         if (r.dest) this.folders.add(r.dest);
         await this.reloadTree(context);
         if (!this.current(context)) return;
-        if (reveal) { this.cursor = reveal; context.reveal = reveal; }
+        if (reveal) { this.selectOnly(reveal); context.reveal = reveal; }
         context.transferStatus = status;
         context.catchUp = true;
       } catch (e) {
@@ -566,29 +632,34 @@ export default class Files extends View {
     if (!["y", "d", "x", "p", "a", "r", "delete", "f2"].includes(key)) return false;
     cx.stop_propagation();
     if ((key === "y" || key === "d") && prev !== key) { this.pendingKey = { key, at: now }; return true; }
+    // p pastes; a second p right after it (pp) is the same paste, not another.
+    if (key === "p" && prev === "p") return true;
     const k = this.context?.key, folder = this.folderFor(row?.path, row?.dir);
     if (key === "a") this.askCreate(folder, false);
-    else if (key === "p") { if (shared(CLIP)) this.apply({ op: "paste", key: k, dest: folder }, cx); }
+    else if (key === "p") { this.pendingKey = { key, at: now }; if (shared(CLIP)) this.apply({ op: "paste", key: k, dest: folder }, cx); }
     else if (!row) return true;
-    else if (key === "y") this.yank("copy", [row.path], cx);
-    else if (key === "x") this.yank("move", [row.path], cx);
-    else if (key === "d" || key === "delete") this.askDelete(row.path, row.dir);
+    else if (key === "y") this.yank("copy", this.selection(), cx);
+    else if (key === "x") this.yank("move", this.selection(), cx);
+    else if (key === "d" || key === "delete") this.askDelete(this.selection());
     else this.askRename(row.path);
     return true;
   }
 
   // A folder the dragged row may move into: not its own folder, not itself or inside it.
   setMoveTarget(target, cx) {
-    const src = this.moving;
-    const valid = target != null && src && target !== parentOf(src) && target !== src && !target.startsWith(src + "/");
+    const srcs = this.movingPaths ?? [];
+    const valid = target != null && srcs.length > 0 && srcs.some(src => target !== parentOf(src))
+      && !srcs.some(src => target === src || target.startsWith(src + "/"));
     const next = valid ? target : null;
     if (next !== this.moveTarget) { this.moveTarget = next; cx.notify(); }
   }
 
   endMove(cx) {
-    const { moving, moveTarget } = this;
-    this.press = this.moving = this.moveTarget = null;
-    if (moving && moveTarget != null) this.apply({ op: "move", key: this.context.key, paths: [moving], dest: moveTarget }, cx);
+    const { moving, moveTarget, movingPaths } = this;
+    this.press = this.moving = this.moveTarget = this.movingPaths = null;
+    // Items already in the target folder stay where they are.
+    const paths = (movingPaths ?? []).filter(path => parentOf(path) !== moveTarget);
+    if (moving && moveTarget != null && paths.length) this.apply({ op: "move", key: this.context.key, paths, dest: moveTarget }, cx);
     if (moving) cx.notify();
   }
 
@@ -603,6 +674,13 @@ export default class Files extends View {
       if (row) this.selectRow(row);
     })) return;
     if (this.search.key(e, cx)) return;
+    if (e.modifiers.shift && !e.modifiers.control && !e.modifiers.alt && (e.key === "j" || e.key === "k" || e.key === "down" || e.key === "up")) {
+      const rows = this.navRows, i = Math.max(0, rows.findIndex(row => row.path === this.cursor));
+      const next = rows[Math.min(rows.length - 1, Math.max(0, i + (e.key === "j" || e.key === "down" ? 1 : -1)))];
+      if (next) { this.anchor ??= this.cursor; this.selectRange(next.path); this.treeScroll.scroll_to_item(rows.indexOf(next)); }
+      cx.stop_propagation(); cx.notify(); return;
+    }
+    if (e.key === "escape" && this.selected?.size > 1) { this.selectOnly(this.cursor); cx.stop_propagation(); cx.notify(); return; }
     if (e.modifiers.control || e.modifiers.alt || e.modifiers.platform || e.modifiers.shift) return;
     const key = e.key;
     const rows = this.navRows, i = Math.max(0, rows.findIndex(row => row.path === this.cursor));
@@ -627,6 +705,7 @@ export default class Files extends View {
       next = i+1;
     }
     this.selectRow(rows[next]);
+    this.selectOnly(rows[next].path);
     cx.notify();
   }
 
@@ -642,13 +721,17 @@ export default class Files extends View {
       this.navRows.push({path,id:path,text:path,dir:entry.dir});
       this.cursor ??= path;
       if (this.context.reveal === path) { this.treeScroll.scroll_to_item(out.length); this.context.reveal = null; }
+      const picked = this.selected?.size > 1 && this.selected.has(path);
+      const carried = Boolean(this.moving) && (this.movingPaths ?? []).includes(path);
       out.push(h_flex().id(`file-${path}`).h(22).flex_none().pl(8 + depth * 8).pr(8).gap(4).items_center().rounded(3).cursor_pointer()
         .bg(dragHere ? DROP_BLUE + "58" : recent ? DROP_BLUE + "2C" : t.background)
         .hover(s => s.bg(dragHere ? DROP_BLUE + "58" : t.hover))
+        // Several selected: all of them are tinted, focused or not; the cursor keeps its frame.
+        .when(!dragHere && picked, el => el.bg(t.selected))
         .when(!dragHere && this.cursor === path && (this.panelFocus.is_focused() || this.search.editing),
           el => el.bg(t.selected).border_1().border_color(t.accent))
         .when(dragHere, el => el.border_1().border_color(DROP_BLUE).text_color(t.foreground))
-        .when(this.moving === path, el => el.opacity(0.45))
+        .when(carried, el => el.opacity(0.45))
         .on_mouse_move((e,cx) => {
           if (this.moving) this.setMoveTarget(destination, cx);
           else if (e.pressed_button === "left" && !this.internalDrag) { this.rowPoint = e.position; this.setDrag(destination,cx); }
@@ -658,22 +741,25 @@ export default class Files extends View {
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.rightPress = Date.now(); })
         .on_mouse_up("right", (_e, cx) => {
           cx.stop_propagation();
-          this.cursor = path;
+          // Right-clicking outside the selection selects that row alone.
+          if (!(this.selected?.size > 1 && this.selected.has(path))) this.selectOnly(path);
+          else this.cursor = path;
           openMenu(this.menuFor({ path, dir: entry.dir }));
           cx.notify();
         })
         .on_drop((e,cx) => this.drop(e.paths, entry.dir ? path : prefix, cx))
-        .on_click((_e, cx) => {
+        .on_click((e, cx) => {
           if (Date.now() - (this.rightPress ?? 0) < 1000) return;
-          this.cursor = path;
-          this.panelFocus.focus();
-          entry.dir ? this.toggle(path, cx) : this.openFile(path, cx);
-          cx.notify();
+          this.clickRow(e, path, entry.dir, cx);
         })
-        .child(entry.dir ? svg(`mods/transfer-files/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
+        // The chevron folds and unfolds with one click.
+        .child(entry.dir
+          ? div().id(`fold-${path}`).flex_none().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); this.toggle(path, cx); })
+            .child(svg(`mods/transfer-files/chevron-${open ? "down" : "right"}.svg`).size(12).text_color(t.dim))
+          : div().w(12).flex_none())
         .child(image(materialIcon(parent, entry.name, entry.dir, open, light)).size(16).flex_none())
         .child(div().id("path-"+path).flex_1().min_w(0).truncate()
-          .drag_paths([fullPath(this.context,path)], {on:this.on ?? null}).child(this.search.label(entry.name, t, path)))
+          .drag_paths(picked ? this.selection().map(item => fullPath(this.context, item)) : [fullPath(this.context,path)], {on:this.on ?? null}).child(this.search.label(entry.name, t, path)))
         .child(entry.dir
           ? action("upload-"+path,"↑","上傳到 "+entry.name,cx=>this.transfer("upload",path,null,cx),t)
           : action("download-"+path,"↓",isWindows() ? "選擇 Windows 資料夾並下載" : "選擇本機資料夾並下載",cx=>this.transfer("download",path,null,cx),t))
@@ -708,10 +794,11 @@ export default class Files extends View {
       .on_drop((e,cx) => this.drop(e.paths,parent,cx))
       .child(h_flex().id("files-head").h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .when(dragging, el => el.bg(DROP_BLUE + "38").border_color(DROP_BLUE))
-        .child(div().font_semibold().child(dragging ? "↑ 放開以上傳" : moving ? "↪ 移動 " + leafOf(this.moving) : "Files"))
+        .child(div().font_semibold().child(dragging ? "↑ 放開以上傳" : moving ? "↪ 移動 " + ((this.movingPaths?.length ?? 1) > 1 ? this.movingPaths.length + " 個項目" : leafOf(this.moving)) : "Files"))
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(dragging || moving ? t.foreground : t.dim)
           .child(dragging ? this.dragTarget || this.root
             : moving ? (this.moveTarget == null ? "拖到資料夾上" : "到 " + (this.moveTarget || this.root?.split(/[\\/]/).filter(Boolean).pop() || "/"))
+            : this.selected?.size > 1 ? `已選 ${this.selection().length} 項 · yy 複製 · x 剪下 · dd 刪除 · Esc 取消`
             : this.root?.split(/[\\/]/).pop() ?? ""))
         .when(!dragging && !moving && Boolean(this.root), el => el.child(action("files-new","＋","新增檔案（a）",() => this.askCreate("", false),t)))
         .when(!dragging && !moving && Boolean(this.root),el=>el.child(action("files-upload","上傳",isWindows() ? "選取 Windows 檔案" : "選取本機檔案",cx=>this.transfer("upload",parent,null,cx),t))))

@@ -14,6 +14,12 @@ export function post(request) {
   run("transfer-files.request");
 }
 
+// A menu or dialog closed some other way (Herdr's own Esc on a popup) still hands
+// the keyboard back to the panel, unless a real request is already on its way.
+export function overlayClosed(target = null) {
+  if (!shared(REQUEST)) post({ op: "focus", target });
+}
+
 // Every Files copy (the panel, each file window) hears the command; only the one a
 // request is for takes it: `target` is a file window's overlay id, absent for the panel.
 export function takeRequest(target = null) {
