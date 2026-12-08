@@ -1,6 +1,6 @@
 // File operations for the Files panel: run on the space's machine with Python,
 // so a local Windows folder and a remote Unix one behave the same.
-import { exec } from "herdr";
+import { exec, hc } from "herdr";
 import { isWindowsPath, pythonCommand } from "./platform.js";
 
 const SCRIPT = String.raw`
@@ -188,4 +188,13 @@ export function joinPath(root, relative) {
   const windows = isWindowsPath(root);
   const sep = windows ? "\\" : "/";
   return root.replace(windows ? /[\\/]+$/ : /\/+$/, "") + sep + relative.split("/").join(sep);
+}
+
+export async function sshTarget(machine) {
+  if (!machine) return "";
+  const reply = await hc(["machine","ls","--json"]);
+  if (reply.code !== 0) throw new Error(reply.stderr || "無法取得機器清單");
+  const item = JSON.parse(reply.stdout).machines.find(m => m.name === machine);
+  if (!item?.target || item.via) throw new Error("檔案傳輸需要這台機器的 SSH 連線設定");
+  return item.target;
 }

@@ -4,11 +4,12 @@ import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { PanelSearch } from "./panel-search.js";
 import { listEnds } from "./list-ends.js";
 import { materialIcon } from "./material-theme.js";
-import { fileOp, checkNewName, checkRename, joinPath } from "./ops.js";
+import { fileOp, checkNewName, checkRename, joinPath, sshTarget } from "./ops.js";
+import { isExternal, openExternal } from "./open-external.js";
 import { isWindows, isWindowsPath, pythonCommand } from "./platform.js";
 import { FileViewer, VIEWERS, PONG, viewerKey, WINDOW, windowKey } from "./viewer.js";
 import { CLIP, post, takeRequest, openName, openConfirm, openMenu, initOverlay, renderOverlay } from "./ops-ui.js";
-import { appHome, checking, spaces, panes, focused, exec, hc, pickFiles, pickFolder, watchFolder, theme, settings, window, nextCommand, openOverlay, run, props, shared, setShared } from "herdr";
+import { appHome, checking, spaces, panes, focused, exec, pickFiles, pickFolder, watchFolder, theme, settings, window, nextCommand, openOverlay, run, props, shared, setShared } from "herdr";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -74,15 +75,6 @@ function action(id, label, hint, fn, t) {
     .hover(el => el.bg(t.raised).text_color(t.foreground)).tooltip(hint)
     .on_mouse_down("left", (_e,cx) => cx.stop_propagation())
     .on_click((_e,cx) => { cx.stop_propagation(); fn(cx); }).child(label);
-}
-
-async function sshTarget(machine) {
-  if (!machine) return "";
-  const reply = await hc(["machine","ls","--json"]);
-  if (reply.code !== 0) throw new Error(reply.stderr || "無法取得機器清單");
-  const item = JSON.parse(reply.stdout).machines.find(m => m.name === machine);
-  if (!item?.target || item.via) throw new Error("檔案傳輸需要這台機器的 SSH 連線設定");
-  return item.target;
 }
 
 async function directory(path, on) {
@@ -318,9 +310,18 @@ export default class Files extends View {
     cx.notify();
   }
 
-  // Opens a file in its own window over the work area (viewer.js); one window per file.
+  // Opens a file in its own window over the work area (viewer.js), one window per file;
+  // a known non-text type goes to the system's default app instead.
   openFile(path, cx) {
     const context = this.context, full = fullPath(context, path);
+    if (isExternal(path)) {
+      cx.spawn(async ctx => {
+        const report = status => { context.transferStatus = status; ctx.notify(); };
+        try { await openExternal(full, context.on ?? null, report); }
+        catch (error) { report("無法開啟：" + (error?.message ?? error)); }
+      });
+      return;
+    }
     const key = viewerKey(context.on ?? null, full);
     cx.spawn(async ctx => {
       // A window closed by a reload or a restart leaves its entry behind: only an

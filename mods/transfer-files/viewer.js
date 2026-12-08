@@ -6,6 +6,7 @@ import { v_flex, h_flex, Editor, EditorState, InputState, Input } from "gpui-bas
 import { props, closeOverlay, readTextFile, theme, settings, shared, setShared, nextCommand, checking, hc, terminals, run } from "herdr";
 import { fileOpResult, writeText, joinPath } from "./ops.js";
 import { findVim, isMac } from "./platform.js";
+import { canOpenExternally, openExternal } from "./open-external.js";
 import { takeRequest, openConfirm } from "./ops-ui.js";
 
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
@@ -99,6 +100,7 @@ export class FileViewer {
         }
       } catch {
         this.error = "無法預覽這個檔案（二進位、太大或無法讀取）";
+        this.binary = true;
       } finally { ctx.notify(); }
     });
   }
@@ -115,6 +117,18 @@ export class FileViewer {
       if (dirty !== this.dirty) { this.dirty = dirty; cx?.notify(); }
     });
     return editor;
+  }
+
+  // A binary file can still go to the system's default app.
+  openExternally(cx) {
+    if (this.opening) return;
+    this.opening = true;
+    cx.spawn(async ctx => {
+      const report = text => { this.message = text; ctx.notify(); };
+      try { await openExternal(this.full, this.on, report); }
+      catch (error) { report("無法開啟：" + (error?.message ?? error)); }
+      finally { this.opening = false; }
+    });
   }
 
   // Edits what is on disk now, and keeps its stat so a write made meanwhile is caught on save.
@@ -265,6 +279,7 @@ export class FileViewer {
         .child(div().flex_none().font_semibold().text_size(13.5).child((this.dirty ? "● " : "") + name))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child((this.on ? this.on + ":" : "") + (folder || "/")))
         .when(Boolean(this.code) && !this.editing && !this.truncated, el => el.child(button("file-edit", "編輯", "編輯這個檔案（i）", cx => this.startEdit(cx), false)))
+        .when(this.binary && canOpenExternally(this.path), el => el.child(button("file-open", "用預設程式開啟", "用系統預設程式開啟這個檔案", cx => this.openExternally(cx), false)))
         .when(!this.editing && !this.error, el => el.child(button("file-vim", this.startingVim ? "Vim 啟動中…" : "Vim", "用 Vim 編輯（v）", cx => this.openVim(cx), false)))
         .when(this.editing, el => el
           .child(button("file-save", this.saving ? "儲存中…" : "儲存", `儲存（${saveKey()}）`, cx => this.save(cx), this.dirty))

@@ -20,3 +20,13 @@ export async function findVim(on, { timeout, windowsError, error } = {}) {
   if (path) return path;
   throw new Error(error ?? `找不到 Vim：請在 ${on ?? "這台電腦"} 安裝 vim`);
 }
+
+// Opens a file with the OS default app. The path is passed as an argument, never
+// through a shell, so any characters in the name are safe.
+export async function openWithDefault(path) {
+  const [command, args] = isWindows()
+    ? ["python", ["-I", "-c", "import os,sys; os.startfile(os.path.normpath(sys.argv[1]))", path]]
+    : [isMac() ? "open" : "xdg-open", [path]];
+  const r = await exec(command, args, { timeout: 15000 });
+  if (r.code !== 0) throw new Error(r.stderr.trim() || "沒有可開啟這個檔案的程式");
+}
