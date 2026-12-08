@@ -31,5 +31,5 @@ export async function openWithDefault(path) {
     : await exec(isMac() ? "open" : "xdg-open", [path], { timeout: 15000 });
   if (r.code === 0) return;
   if (windows ? r.code === 3 : /does not exist|No such file/i.test(r.stderr)) throw new Error("找不到這個檔案");
-  throw new Error(windows && r.code !== 4 ? "無法開啟這個檔案" : "沒有可開啟這個檔案的程式");
+  throw new Error(windows && r.code !== 4 ? "發生系統錯誤" : "沒有可開啟這個檔案的程式");
 }

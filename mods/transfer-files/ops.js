@@ -199,7 +199,8 @@ export async function sshTarget(machine) {
   return item.target;
 }
 
-export const leafOf = path => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+// Tree-relative paths always use "/"; only a native Windows path (drive or UNC) also splits on "\\".
+export const leafOf = path => path.slice(Math.max(path.lastIndexOf("/"), isWindowsPath(path) ? path.lastIndexOf("\\") : -1) + 1);
 
 // Runs transfer.py (upload, download or fetch) on this computer; resolves with the saved path.
 export async function runTransfer(mode, target, source, destination) {
