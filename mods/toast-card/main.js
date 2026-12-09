@@ -22,7 +22,11 @@ const WIDTH = 380, HEIGHT = 104, GAP = 8, RIGHT = 14, BOTTOM = 36, MAX = 5; // B
 // top-left corner): the window clips anything past its edge.
 const PAD = 18;
 const LINES = 3, TEXT = 12.5;
-const ENTER = 280, LEAVE = 200, SLIDE = 36, FRAME = 33;
+const ENTER = 280, LEAVE = 200, SLIDE = 36;
+// About 60 frames a second while something moves: the countdown runs ~960 px of border
+// in 5 s, so 30 would step 6 px at a time. The timer counts from the end of each tick and
+// Windows rounds it to its ~15.6 ms clock: asking for 16 ms gives ~35 fps, 8 ms gives 60.
+const FRAME = 8, BEAT = 400;
 const RADIUS = 12, RING = 3; // the card's corners, and the countdown's stroke around them
 const easeOut = x => 1 - Math.pow(1 - x, 3);
 
@@ -269,7 +273,8 @@ export default class ToastCard extends View {
     const now = Date.now();
     const stack = shared(STACK);
     if (stack?.overlay !== this.p.overlay) { this.ticker?.cancel(); return; } // replaced
-    setShared(STACK, { ...stack, beat: now });
+    // The heartbeat other copies read to know this window is alive; not every frame.
+    if (now - (stack.beat ?? 0) >= BEAT) setShared(STACK, { ...stack, beat: now });
     let list = cards(), moving = false, changed = false;
     list = list.map(c => {
       if (!c.leaveAt && !c.hovered && !c.sticky && now - c.countFrom >= SHOW) { changed = true; return { ...c, leaveAt: now }; }
