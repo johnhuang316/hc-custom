@@ -1,6 +1,6 @@
-// Notifications as cards: a color per status, the agent's latest reply (two lines at
-// most), and a bar counting down 3 s. Hovering a card holds it; leaving starts the
-// 3 s again. Chosen by the layout's root "toast": "toast-card".
+// Notifications as cards: a color per status, the agent's latest reply (three lines
+// at most), and a bar counting down 5 s. Hovering a card holds it; leaving starts the
+// 5 s again. Chosen by the layout's root "toast": "toast-card".
 //
 // Herdr closes a toast when its own timeout ends, whatever the mod wants. So the toast
 // Herdr opens posts the same notification once more with a timeout long enough never to
@@ -10,9 +10,10 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents, appHome, checking, closeOverlay, exec, hc, notify, props, readTextFile, run, setShared, shared, terminals, theme } from "herdr";
 import { pythonCommand } from "./platform.js";
 
-const SHOW = 3000;
+const SHOW = 5000;
 const HOLD = 3600000; // the second copy's Herdr timeout; the countdown closes it first
 const REPOSTS = "toast-card.reposts";
+const LINES = 3, TEXT = 11; // Herdr's toast is 70 px tall: a title row and three lines
 const ENTER = 280, LEAVE = 180, SLIDE = 28;
 
 // Each status its own color (theme names) and word.
@@ -48,20 +49,27 @@ function flatten(text) {
     .trim();
 }
 
-// The text split where the first line runs out of room. The second line truncates
-// natively, so only this break is estimated (CJK about 1 em, Latin about 0.55 em).
-function twoLines(text, width, size) {
-  const chars = Array.from(text);
-  let used = 0, i = 0;
-  for (; i < chars.length; i++) {
-    const w = chars[i].codePointAt(0) > 0x2e7f ? size : size * 0.55;
-    if (used + w > width) break;
-    used += w;
+// The text split into at most `count` lines where each runs out of room. The last line
+// truncates natively (…), so only the breaks before it are estimated (CJK about 1 em,
+// Latin about 0.6 em in the monospaced UI font).
+function wrapLines(text, width, size, count) {
+  const lines = [];
+  let chars = Array.from(text);
+  while (chars.length && lines.length < count - 1) {
+    let used = 0, i = 0;
+    for (; i < chars.length; i++) {
+      const w = chars[i].codePointAt(0) > 0x2e7f ? size : size * 0.62;
+      if (used + w > width) break;
+      used += w;
+    }
+    if (i >= chars.length) break;
+    const space = chars.lastIndexOf(" ", i);
+    if (space > 0 && space > i - 14) i = space;
+    lines.push(chars.slice(0, i).join("").trimEnd());
+    chars = Array.from(chars.slice(i).join("").trimStart());
   }
-  if (i >= chars.length) return [text];
-  const space = chars.lastIndexOf(" ", i);
-  if (space > 0 && space > i - 14) i = space;
-  return [chars.slice(0, i).join("").trimEnd(), chars.slice(i).join("").trimStart()];
+  if (chars.length) lines.push(chars.join(""));
+  return lines;
 }
 
 let helperSource;
@@ -168,7 +176,7 @@ export default class ToastCard extends View {
     // The countdown: full while held, else what is left of SHOW since the pointer left.
     const left = this.hovered || !this.countFrom ? 1 : Math.max(0, 1 - (now - this.countFrom) / SHOW);
     const text = this.preview ?? flatten(p.body);
-    const lines = text ? twoLines(text, (this.width - 30) * 0.97, 12) : [];
+    const lines = text ? wrapLines(text, (this.width - 30) * 0.97, TEXT, LINES) : [];
     return div()
       .id("toast-card")
       .size_full()
@@ -197,20 +205,20 @@ export default class ToastCard extends View {
               .relative()
               .flex_1()
               .min_h(0)
-              .pl(11).pr(12).pt(8).pb(4)
-              .gap(3)
+              .pl(11).pr(12).pt(5).pb(3)
+              .gap(1)
               .left(offset)
               .opacity(opacity)
               .child(
-                h_flex().gap(7).items_center().h(17).flex_none()
+                h_flex().gap(7).items_center().h(16).flex_none()
                   .child(h_flex().size(15).flex_none().rounded(8).bg(color).text_size(10).font_semibold()
                     .text_color(t.popover).items_center().justify_center().child(tone.glyph))
                   .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(p.title ?? ""))
                   .child(div().flex_none().text_size(11).text_color(this.hovered ? t.muted : color)
                     .child(this.hovered ? "暫停" : tone.word)),
               )
-              .children(lines.map((line, i) => div().id("line-" + i).w_full().truncate().text_size(12).line_height(1.25)
-                .text_color(t.foreground).child(line))),
+              .children(lines.map((line, i) => div().id("line-" + i).w_full().truncate().text_size(TEXT).line_height(1.2)
+                .text_color(t.muted).child(line))),
           )
           .child(div().w_full().h(3).flex_none().bg(tint(color, "33") ?? t.border)
             .child(div().h_full().bg(color).w(Math.max(0, this.width - 3) * left)))));
