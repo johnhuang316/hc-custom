@@ -2,19 +2,25 @@
 // at most), and a bar counting down 5 s. Hovering a card holds it; leaving starts the
 // 5 s again. Chosen by the layout's root "toast": "toast-card".
 //
-// Herdr closes a toast when its own timeout ends, whatever the mod wants. So the toast
-// Herdr opens posts the same notification once more with a timeout long enough never to
-// matter, closes itself, and that second copy closes itself on the countdown.
+// Herdr's own toast is 70 px tall and closes on Herdr's clock, so this mod only uses it
+// to hear about a notification: that toast adds the card to a shared list and closes at
+// once. The cards are drawn by one copy of this mod opened as a frameless window in the
+// bottom-right corner (props.stack), sized to the cards it holds; whenever their number
+// changes the window is opened again at its new size, and that copy picks the cards up
+// from the shared list. Motion is worked out from the clock on every frame: the cards'
+// times live in the list, so a reopened window carries on where the last one was.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, appHome, checking, closeOverlay, exec, hc, notify, props, readTextFile, run, setShared, shared, terminals, theme } from "herdr";
+import { agents, appHome, checking, closeOverlay, exec, hc, openOverlay, props, readTextFile, run, setShared, shared, terminals, theme } from "herdr";
 import { pythonCommand } from "./platform.js";
 
 const SHOW = 5000;
-const HOLD = 3600000; // the second copy's Herdr timeout; the countdown closes it first
-const REPOSTS = "toast-card.reposts";
-const LINES = 3, TEXT = 11; // Herdr's toast is 70 px tall: a title row and three lines
-const ENTER = 280, LEAVE = 180, SLIDE = 28;
+const CARDS = "toast-card.cards";   // [{ id, title, body, level, action, tone, born, countFrom, hovered, leaveAt, preview }]
+const STACK = "toast-card.stack";   // { overlay, beat }: the window drawing them, and when it last ticked
+const WIDTH = 380, HEIGHT = 100, GAP = 8, RIGHT = 14, BOTTOM = 36, MAX = 5; // BOTTOM clears the status bar
+const LINES = 3, TEXT = 12.5;
+const ENTER = 280, LEAVE = 200, SLIDE = 36, FRAME = 33;
+const easeOut = x => 1 - Math.pow(1 - x, 3);
 
 // Each status its own color (theme names) and word.
 const TONES = {
@@ -29,7 +35,8 @@ const TONES = {
 };
 
 const machineOf = address => address.includes("/") ? address.slice(0, address.indexOf("/")) : "";
-const keyOf = p => JSON.stringify([p.title ?? "", p.body ?? "", p.level ?? "", p.action ?? null]);
+const cards = () => shared(CARDS) ?? [];
+const viewport = () => { try { return globalThis.window.viewport_size(); } catch { return null; } };
 
 // "#rgb" / "#rrggbb" / "#rrggbbaa" with a new alpha; null for anything else.
 function tint(color, alpha) {
@@ -98,129 +105,161 @@ async function lastMessage(address) {
   return result.code === 0 ? JSON.parse(result.stdout).text ?? null : null;
 }
 
-// Motion is worked out from the clock on every frame: Herdr's native transitions don't
-// run inside a toast, and its loops keep a shared phase, so neither can start on cue.
-// The ticker redraws only while something moves (sliding in or out, counting down).
-const FRAME = 33;
-const easeOut = x => 1 - Math.pow(1 - x, 3);
+// Opens the stack window anew for `list` (closing the one showing), or closes it when empty.
+function placeStack(list) {
+  setShared(CARDS, list);
+  const old = shared(STACK)?.overlay;
+  if (!list.length) {
+    setShared(STACK, null);
+    if (old) closeOverlay(old);
+    return;
+  }
+  const view = viewport() ?? { width: 1280, height: 800 };
+  const height = list.length * HEIGHT + (list.length - 1) * GAP;
+  const overlay = openOverlay({
+    mod: "toast-card", props: { stack: true }, kind: "window", frame: "none",
+    width: WIDTH, height,
+    at: { x: Math.max(0, view.width - WIDTH - RIGHT), y: Math.max(0, view.height - height - BOTTOM) },
+  });
+  setShared(STACK, { overlay, beat: Date.now() });
+  if (old) closeOverlay(old);
+}
+
+// The tone for a notification: Herdr's own say "<agent> finished" / "<agent> needs you";
+// else the agent's state; else the level.
+function toneOf(p) {
+  const terminal = p.action?.name === "agent.focus" ? p.action.args?.terminal : null;
+  const status = terminal && agents().find(a => a.address === terminal)?.status;
+  const said = /\bfinished\b/i.test(p.title ?? "") ? "done" : /\bneeds you\b/i.test(p.title ?? "") ? "blocked" : null;
+  return TONES[said ?? status] ? (said ?? status) : TONES[p.level] ? p.level : "info";
+}
 
 export default class ToastCard extends View {
   init(_props, cx) {
     const p = props() ?? {};
     this.p = p;
-    this.width = 338;
     if (checking()) return;
-    if (!this.claim(p)) {
-      try {
-        const { overlay, timeout, ...rest } = p;
-        notify({ ...rest, timeout: HOLD });
-        this.gone = true;
-        closeOverlay(p.overlay);
-        return;
-      } catch { /* Show this copy, on Herdr's clock, rather than lose it. */ }
+    if (!p.stack) {
+      // Herdr's toast: hand the notification to the stack and go.
+      const now = Date.now();
+      const alive = now - (shared(STACK)?.beat ?? 0) < 1000;
+      const list = alive ? cards() : [];
+      const held = list.some(c => c.hovered && !c.leaveAt);
+      // Gaps left under a held card stay until the pointer leaves, so nothing moves under it.
+      const kept = list.filter(c => !c.leaveAt || (held && c.removed));
+      const card = {
+        id: now.toString(36) + Math.random().toString(36).slice(2, 6),
+        title: p.title ?? "", body: p.body ?? "", level: p.level, action: p.action ?? null,
+        tone: toneOf(p), born: now, countFrom: now,
+      };
+      setShared("toast-card.reposts", null); // left by an earlier version
+      placeStack([...kept, card].slice(-MAX));
+      closeOverlay(p.overlay);
+      return;
     }
-    const terminal = p.action?.name === "agent.focus" ? p.action.args?.terminal : null;
-    const status = terminal && agents().find(a => a.address === terminal)?.status;
-    // Herdr's own: "<agent> finished" / "<agent> needs you". Else the agent's state, else the level.
-    const said = /\bfinished\b/i.test(p.title ?? "") ? "done" : /\bneeds you\b/i.test(p.title ?? "") ? "blocked" : null;
-    this.tone = TONES[said ?? status] ?? TONES[p.level] ?? TONES.info;
-    this.born = this.countFrom = Date.now();
+    this.fetching = new Set();
     this.ticker = cx.timer.every(FRAME, c => this.tick(c));
-    if (terminal) {
-      cx.spawn(async c => {
-        try {
-          const text = flatten(await lastMessage(terminal));
-          if (text) { this.preview = text; c.notify(); }
-        } catch { /* The body stays. */ }
-      });
-    }
   }
 
-  // True for the copy this mod posted: it counts down. False for Herdr's original.
-  claim(p) {
-    if (p.timeout === HOLD) return true;
-    const now = Date.now(), key = keyOf(p);
-    const list = (shared(REPOSTS) ?? []).filter(r => now - r.at < 3000);
-    const i = list.findIndex(r => r.key === key);
-    if (i >= 0) list.splice(i, 1); else list.push({ key, at: now });
-    setShared(REPOSTS, list);
-    return i >= 0;
+  update(id, change) {
+    setShared(CARDS, cards().map(c => c.id === id ? { ...c, ...change } : c));
   }
 
   tick(cx) {
     const now = Date.now();
-    if (this.leaveAt) {
-      if (now - this.leaveAt >= LEAVE) {
-        this.ticker?.cancel();
-        closeOverlay(this.p.overlay);
-        return;
+    const stack = shared(STACK);
+    if (stack?.overlay !== this.p.overlay) { this.ticker?.cancel(); return; } // replaced
+    setShared(STACK, { ...stack, beat: now });
+    let list = cards(), moving = false, changed = false;
+    list = list.map(c => {
+      if (!c.leaveAt && !c.hovered && now - c.countFrom >= SHOW) { changed = true; return { ...c, leaveAt: now }; }
+      return c;
+    });
+    // A card that has slid out leaves the stack, and the window shrinks to the rest; while
+    // the pointer holds a card it leaves a gap instead, so the held card stays under it.
+    const held = list.some(c => c.hovered && !c.leaveAt);
+    const done = c => c.leaveAt && now - c.leaveAt >= LEAVE;
+    if (!held && list.some(done)) { placeStack(list.filter(c => !done(c))); return; }
+    if (held && list.some(c => done(c) && !c.removed)) { list = list.map(c => done(c) ? { ...c, removed: true } : c); changed = true; }
+    if (changed) setShared(CARDS, list);
+    for (const c of list) {
+      if (c.removed) continue;
+      if (c.leaveAt || !c.hovered || now - c.born < ENTER) moving = true;
+      const terminal = c.action?.name === "agent.focus" ? c.action.args?.terminal : null;
+      if (terminal && c.preview == null && !this.fetching.has(c.id)) {
+        this.fetching.add(c.id);
+        cx.spawn(async () => {
+          let text = "";
+          try { text = flatten(await lastMessage(terminal)); } catch { /* The body stays. */ }
+          this.update(c.id, { preview: text });
+        });
       }
-    } else if (!this.hovered && now - this.countFrom >= SHOW) {
-      this.leaveAt = now;
-    } else if (this.hovered && now - this.born >= ENTER) {
-      return; // held and settled: nothing moves
     }
-    cx.notify();
+    if (moving || changed) cx.notify();
   }
 
-  render() {
-    if (this.gone) return div();
-    const t = theme(), p = this.p, tone = this.tone ?? TONES[p.level] ?? TONES.info;
+  card(c, t, now) {
+    if (c.removed) return div().id("gap-" + c.id).w(WIDTH).h(HEIGHT).flex_none();
+    const tone = TONES[c.tone] ?? TONES.info;
     const color = t[tone.color] ?? t.accent;
-    const now = Date.now();
     // Slides in from the right while fading in; slides back out while fading out.
-    const enter = this.born ? easeOut(Math.min(1, (now - this.born) / ENTER)) : 1;
-    const leave = this.leaveAt ? Math.min(1, (now - this.leaveAt) / LEAVE) : 0;
+    const enter = easeOut(Math.min(1, (now - c.born) / ENTER));
+    const leave = c.leaveAt ? Math.min(1, (now - c.leaveAt) / LEAVE) : 0;
     const offset = SLIDE * (1 - enter) + SLIDE * leave * leave;
     const opacity = Math.max(0, Math.min(enter, 1 - leave));
     // The countdown: full while held, else what is left of SHOW since the pointer left.
-    const left = this.hovered || !this.countFrom ? 1 : Math.max(0, 1 - (now - this.countFrom) / SHOW);
-    const text = this.preview ?? flatten(p.body);
-    const lines = text ? wrapLines(text, (this.width - 30) * 0.97, TEXT, LINES) : [];
+    const left = c.hovered ? 1 : Math.max(0, 1 - (now - c.countFrom) / SHOW);
+    const text = c.preview || flatten(c.body);
+    const lines = text ? wrapLines(text, (WIDTH - 34) * 0.97, TEXT, LINES) : [];
+    const wash = tint(color, c.hovered ? "38" : "26");
     return div()
-      .id("toast-card")
-      .size_full()
+      .id("card-" + c.id)
+      .w(WIDTH).h(HEIGHT).flex_none()
       .relative()
+      .left(offset)
+      .opacity(opacity)
+      .rounded(10)
       .overflow_hidden()
+      .border(1)
+      .border_color(tint(color, "66") ?? t.border)
       .bg(t.popover)
+      .shadow_lg()
       .cursor_pointer()
-      .on_size_change((size, cx) => { if (size.width !== this.width) { this.width = size.width; cx.notify(); } })
+      // A press the mod doesn't stop would drag the window.
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_hover((hovered, cx) => {
-        if (this.leaveAt || this.gone) return;
-        this.hovered = hovered;
-        if (!hovered) this.countFrom = Date.now();
+        const now = cards().find(x => x.id === c.id);
+        if (!now || now.leaveAt) return;
+        this.update(c.id, hovered ? { hovered: true } : { hovered: false, countFrom: Date.now() });
         cx.notify();
       })
       .on_click(() => {
-        this.ticker?.cancel();
-        if (p.action?.name) run(p.action.name, p.action.args ?? {});
-        closeOverlay(p.overlay);
+        if (c.action?.name) run(c.action.name, c.action.args ?? {});
+        this.update(c.id, { leaveAt: Date.now(), hovered: false });
       })
-      .child(div().absolute().left(0).top(0).size_full().bg(tint(color, this.hovered ? "24" : "16") ?? t.popover))
+      .when(Boolean(wash), el => el.child(div().absolute().left(0).top(0).size_full().bg(wash)))
       .child(h_flex().relative().size_full()
-        .child(div().w(3).h_full().flex_none().bg(color))
+        .child(div().w(4).h_full().flex_none().bg(color))
         .child(v_flex().flex_1().min_w(0).h_full()
-          .child(
-            v_flex()
-              .relative()
-              .flex_1()
-              .min_h(0)
-              .pl(11).pr(12).pt(5).pb(3)
-              .gap(1)
-              .left(offset)
-              .opacity(opacity)
-              .child(
-                h_flex().gap(7).items_center().h(16).flex_none()
-                  .child(h_flex().size(15).flex_none().rounded(8).bg(color).text_size(10).font_semibold()
-                    .text_color(t.popover).items_center().justify_center().child(tone.glyph))
-                  .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(p.title ?? ""))
-                  .child(div().flex_none().text_size(11).text_color(this.hovered ? t.muted : color)
-                    .child(this.hovered ? "暫停" : tone.word)),
-              )
-              .children(lines.map((line, i) => div().id("line-" + i).w_full().truncate().text_size(TEXT).line_height(1.2)
-                .text_color(t.muted).child(line))),
-          )
-          .child(div().w_full().h(3).flex_none().bg(tint(color, "33") ?? t.border)
-            .child(div().h_full().bg(color).w(Math.max(0, this.width - 3) * left)))));
+          .child(v_flex().flex_1().min_h(0).pl(12).pr(14).pt(10).pb(6).gap(4)
+            .child(h_flex().gap(8).items_center().h(20).flex_none()
+              .child(h_flex().size(18).flex_none().rounded(9).bg(color).text_size(11).font_semibold()
+                .text_color(t.popover).items_center().justify_center().child(tone.glyph))
+              .child(div().flex_1().min_w(0).truncate().text_size(14).font_semibold().text_color(t.foreground).child(c.title))
+              .child(div().flex_none().px(7).py(1).rounded(8).bg(tint(color, "2e") ?? t.raised)
+                .text_size(11).text_color(c.hovered ? t.foreground : color).child(c.hovered ? "暫停" : tone.word)))
+            .child(v_flex().gap(1)
+              .children(lines.map((line, i) => div().id("line-" + i).w_full().truncate().text_size(TEXT).line_height(1.3)
+                .text_color(tint(t.foreground, "d0") ?? t.foreground).child(line)))))
+          .child(div().w_full().h(3).flex_none().bg(tint(color, "30") ?? t.border)
+            .child(div().h_full().bg(color).w((WIDTH - 4) * left)))));
+  }
+
+  render() {
+    if (!this.p?.stack) return div();
+    const t = theme(), now = Date.now();
+    // Newest on top: the window grows upward, so cards already shown stay where they are.
+    return v_flex().id("toast-stack").size_full().gap(GAP).justify_end()
+      .children(cards().slice().reverse().map(c => this.card(c, t, now)));
   }
 }
