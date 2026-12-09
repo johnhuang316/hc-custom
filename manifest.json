@@ -42,6 +42,12 @@
       }
     },
     {
+      "id": "toast-card",
+      "kind": "mod",
+      "title": "通知卡片",
+      "description": "通知依狀態上色、顯示 agent 最新回覆（最多兩行）和 3 秒倒數條；滑鼠停在卡片上就不關閉"
+    },
+    {
       "id": "brand-bar",
       "kind": "mod",
       "title": "側欄頂列",
@@ -191,7 +197,8 @@
         "navigable-changes",
         "transfer-files",
         "herdr-name-tabs",
-        "brand-bar"
+        "brand-bar",
+        "toast-card"
       ]
     },
     {

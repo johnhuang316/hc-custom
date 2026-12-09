@@ -12,6 +12,7 @@ SOURCE_COPIES = {
         "mods/inspector/platform.js",
         "mods/manager-view/platform.js",
         "mods/terminal-visual/platform.js",
+        "mods/toast-card/platform.js",
         "mods/transfer-files/platform.js",
     ],
 }

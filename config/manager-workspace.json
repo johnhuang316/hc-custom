@@ -1,5 +1,6 @@
 {
   "id": "root",
+  "toast": "toast-card",
   "colors": {
     "selection": "#856A14"
   },
