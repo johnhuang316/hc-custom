@@ -99,9 +99,11 @@ const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working", 1: "idle" };
 // The terminal address (`t7`, `mac/t3`) a row shows, unless the name already is it.
 const shownId = (address, name) => address && address !== name ? address : null;
 
+const idLabel = (theme, id, search) => div().text_size(10).text_color(theme.dim).child(search.label(id, theme));
+
 function idTag(theme, address, name, search) {
   const id = shownId(address, name);
-  return id ? div().flex_none().text_size(10).text_color(theme.dim).child(search.label(id, theme)) : null;
+  return id ? idLabel(theme, id, search).flex_none() : null;
 }
 
 // Search text for a row: name and id, split by a newline the one-line query can't contain.
@@ -581,6 +583,8 @@ export default class Agents extends View {
       const previousName = a.space_name ? [a.space_name, more].filter(Boolean).join(" · ") : label(a);
       const open = () => this.openTerminal(a.address);
       if (collapsed) {
+        const id = shownId(a.address, name);
+        const idMatch = id && this.search.pattern?.test(id);
         return this.hoverDetails(h_flex().id(`ag-${a.address}`), term, a.status, previousName)
           .h(26)
           .mx(6)
@@ -592,8 +596,9 @@ export default class Agents extends View {
           .when(a.focused, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
           .on_click(open)
-          .child(div().flex_1().min_w(0).truncate().text_color(statusColor(t,a.status)).child(this.search.label(name, t)))
-          .when(this.search.pattern?.test(shownId(a.address, name) ?? ""), el => el.child(idTag(t, a.address, name, this.search)))
+          .child(idMatch
+            ? idLabel(t, id, this.search).flex_1().min_w(0).truncate()
+            : div().flex_1().min_w(0).truncate().text_color(statusColor(t,a.status)).child(this.search.label(name, t)))
           .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
       }
       const when = this.since(a);
