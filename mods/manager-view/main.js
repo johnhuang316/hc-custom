@@ -2,7 +2,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { initPicker, lastClaudeTurn, machineOf, panelAgents,renderPicker, roleOf, selectedRoles, startRoles, hiddenSets, isHidden, HIDDEN } from "./roles.js";
+import { initPicker, lastClaudeTurn, machineOf, panelAgents, renderPicker, roleOf, selectedRoles, startRoles, hiddenSets, isHidden, HIDDEN } from "./roles.js";
 import { describeAgent } from "./agent-details.js";
 import { PanelSearch } from "./panel-search.js";
 import { listEnds } from "./list-ends.js";
