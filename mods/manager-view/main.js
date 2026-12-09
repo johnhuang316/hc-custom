@@ -2,7 +2,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { initPicker, lastClaudeTurn, panelAgents, renderPicker, roleOf, selectedRoles, startRoles, hiddenSets, isHidden, HIDDEN } from "./roles.js";
+import { initPicker, lastClaudeTurn, machineOf, panelAgents,renderPicker, roleOf, selectedRoles, startRoles, hiddenSets, isHidden, HIDDEN } from "./roles.js";
 import { describeAgent } from "./agent-details.js";
 import { PanelSearch } from "./panel-search.js";
 import { listEnds } from "./list-ends.js";
@@ -249,7 +249,7 @@ export default class Agents extends View {
     const allPanes = panes();
     const existing = allPanes.find(p => p.terminal === address);
     if (existing) return run("pane.focus", {pane:existing.pane});
-    const machine = address.includes("/") ? address.split("/")[0] : null;
+    const machine = machineOf(address) || null;
     const homes = spaces().filter(s => (s.machine ?? null) === machine);
     const parent = terminals().find(t => t.address === address)?.parent;
     const parentTab = parent && allPanes.find(p => p.terminal === parent)?.tab;
@@ -394,7 +394,7 @@ export default class Agents extends View {
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().truncate().text_color(statusColor(t, st)).child(this.search.label(name, t)))
-      .when(Boolean(tag), el => el.child(div().ml(6).flex_none().child(tag)))
+      .when(Boolean(tag), el => el.child(tag.mx(6)))
       .child(this.status(t, { status: st }));
   }
 
