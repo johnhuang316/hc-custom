@@ -1,6 +1,6 @@
 // Notifications as cards: a color per status, the agent's latest reply (three lines
-// at most), and a bar counting down 5 s. Hovering a card holds it; leaving starts the
-// 5 s again. Chosen by the layout's root "toast": "toast-card".
+// at most), and a border counting down 5 s. Hovering a card holds it; leaving starts the
+// 5 s again. An agent that needs you stays until closed with its ✕ (or a click). Chosen by the layout's root "toast": "toast-card".
 //
 // Herdr's own toast is 70 px tall and closes on Herdr's clock, so this mod only uses it
 // to hear about a notification: that toast adds the card to a shared list and closes at
@@ -9,7 +9,7 @@
 // changes the window is opened again at its new size, and that copy picks the cards up
 // from the shared list. Motion is worked out from the clock on every frame: the cards'
 // times live in the list, so a reopened window carries on where the last one was.
-import { PathBuilder, View, div } from "gpui-kit";
+import { Background, PathBuilder, View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, appHome, checking, closeOverlay, exec, hc, openOverlay, props, readTextFile, run, setShared, shared, terminals, theme } from "herdr";
 import { pythonCommand } from "./platform.js";
@@ -18,23 +18,37 @@ const SHOW = 5000;
 const CARDS = "toast-card.cards";   // [{ id, title, body, level, action, tone, born, countFrom, hovered, leaveAt, preview }]
 const STACK = "toast-card.stack";   // { overlay, beat }: the window drawing them, and when it last ticked
 const WIDTH = 380, HEIGHT = 104, GAP = 8, RIGHT = 14, BOTTOM = 36, MAX = 5; // BOTTOM clears the status bar
+// Room around the cards for their shadows (and above-left for a close button riding a
+// top-left corner): the window clips anything past its edge.
+const PAD = 18;
 const LINES = 3, TEXT = 12.5;
 const ENTER = 280, LEAVE = 200, SLIDE = 36, FRAME = 33;
 const RADIUS = 12, RING = 3; // the card's corners, and the countdown's stroke around them
 const easeOut = x => 1 - Math.pow(1 - x, 3);
 
-// Each status its own color (theme names) and word.
+// Each status its own color and word. The agent states use the Agents sidebar's colors
+// (manager-view's DARK_STATUS / LIGHT_STATUS: Pending amber, Working blue, Done green,
+// Idle violet, Error red); "warning" and "info" never appear there, so they take a cyan
+// and a neutral slate apart from all five.
+const DARK = { blocked: "#FFBF69", working: "#86BFFF", done: "#7FD8A4", idle: "#C1ADEB", error: "#FF9797", warning: "#7DD3DC", info: "#AEB7C4" };
+const LIGHT = { blocked: "#815000", working: "#14599A", done: "#17663C", idle: "#674891", error: "#A42F3C", warning: "#0E6B74", info: "#4B5563" };
 const TONES = {
   done: { color: "done", glyph: "✓", word: "完成" },
   blocked: { color: "blocked", glyph: "!", word: "需要你" },
   working: { color: "working", glyph: "•", word: "進行中" },
-  idle: { color: "muted", glyph: "–", word: "閒置" },
+  idle: { color: "idle", glyph: "–", word: "閒置" },
   success: { color: "done", glyph: "✓", word: "成功" },
-  error: { color: "blocked", glyph: "✕", word: "錯誤" },
-  warning: { color: "working", glyph: "!", word: "注意" },
-  info: { color: "accent", glyph: "i", word: "通知" },
+  error: { color: "error", glyph: "✕", word: "錯誤" },
+  warning: { color: "warning", glyph: "!", word: "注意" },
+  info: { color: "info", glyph: "i", word: "通知" },
 };
-
+// The same light-or-dark test the sidebar makes, on the theme's chrome.
+function toneColor(t, tone) {
+  const hex = (t.chrome ?? "").replace("#", "");
+  const channel = i => parseInt(hex.slice(i, i + 2), 16);
+  const light = channel(0) * .299 + channel(2) * .587 + channel(4) * .114 > 150;
+  return (light ? LIGHT : DARK)[tone.color] ?? t.muted;
+}
 const machineOf = address => address.includes("/") ? address.slice(0, address.indexOf("/")) : "";
 const cards = () => shared(CARDS) ?? [];
 const viewport = () => { try { return globalThis.window.viewport_size(); } catch { return null; } };
@@ -101,6 +115,32 @@ function ring(share) {
   }
   return path.build();
 }
+// A rounded rectangle as a filled path.
+function roundRect(x, y, w, h, r) {
+  return PathBuilder.fill().move_to(x + r, y).line_to(x + w - r, y).arc_to(r, r, 0, false, true, x + w, y + r)
+    .line_to(x + w, y + h - r).arc_to(r, r, 0, false, true, x + w - r, y + h)
+    .line_to(x + r, y + h).arc_to(r, r, 0, false, true, x, y + h - r)
+    .line_to(x, y + r).arc_to(r, r, 0, false, true, x + r, y).close().build();
+}
+
+// A soft shadow under a card, drawn in a box PAD larger on every side: rings of faint
+// black, each a little wider, shifted down (the gpui shadows are too faint on a dark
+// theme to read), and a tight contact shadow right under the edge.
+const SHADOW = (() => {
+  const layers = [];
+  for (let i = 0; i < 6; i++) {
+    const spread = 2 + i * 2.6;
+    layers.push({ path: roundRect(PAD - spread, PAD - spread + 8, WIDTH + spread * 2, HEIGHT + spread * 2 - 6, RADIUS + spread), alpha: "30" });
+  }
+  layers.push({ path: roundRect(PAD - 1, PAD + 1, WIDTH + 2, HEIGHT + 2, RADIUS + 1), alpha: "8c" });
+  return layers;
+})();
+// The card's face inside its 1 px border, for a top-to-bottom shading, and a highlight
+// along the straight part of its top edge, as light catching a raised edge (not round
+// the corners, where it would show once the countdown has passed them).
+const FACE = roundRect(1, 1, WIDTH - 2, HEIGHT - 2, RADIUS - 1);
+const HIGHLIGHT = PathBuilder.stroke(1).move_to(RADIUS, 1.5).line_to(WIDTH - RADIUS, 1.5).build();
+
 // Markdown and line breaks flattened into one run of text.
 function flatten(text) {
   return String(text ?? "")
@@ -170,11 +210,11 @@ function placeStack(list) {
     return;
   }
   const view = viewport() ?? { width: 1280, height: 800 };
-  const height = list.length * HEIGHT + (list.length - 1) * GAP;
+  const height = PAD * 2 + list.length * HEIGHT + (list.length - 1) * GAP;
   const overlay = openOverlay({
     mod: "toast-card", props: { stack: true }, kind: "window", frame: "none",
-    width: WIDTH, height,
-    at: { x: Math.max(0, view.width - WIDTH - RIGHT), y: Math.max(0, view.height - height - BOTTOM) },
+    width: WIDTH + PAD * 2, height,
+    at: { x: Math.max(0, view.width - WIDTH - RIGHT - PAD), y: Math.max(0, view.height - height - BOTTOM + PAD) },
   });
   setShared(STACK, { overlay, beat: Date.now() });
   if (old) closeOverlay(old);
@@ -207,8 +247,13 @@ export default class ToastCard extends View {
         title: p.title ?? "", body: p.body ?? "", level: p.level, action: p.action ?? null,
         tone: toneOf(p), born: now, countFrom: now,
       };
+      // An agent that needs you stays until it is closed (✕ or a click).
+      card.sticky = card.tone === "blocked";
       setShared("toast-card.reposts", null); // left by an earlier version
-      placeStack([...kept, card].slice(-MAX));
+      // Past MAX the oldest card goes, but not one still waiting for you.
+      const next = [...kept, card];
+      while (next.length > MAX) next.splice(Math.max(0, next.findIndex(c => !c.sticky)), 1);
+      placeStack(next);
       closeOverlay(p.overlay);
       return;
     }
@@ -227,7 +272,7 @@ export default class ToastCard extends View {
     setShared(STACK, { ...stack, beat: now });
     let list = cards(), moving = false, changed = false;
     list = list.map(c => {
-      if (!c.leaveAt && !c.hovered && now - c.countFrom >= SHOW) { changed = true; return { ...c, leaveAt: now }; }
+      if (!c.leaveAt && !c.hovered && !c.sticky && now - c.countFrom >= SHOW) { changed = true; return { ...c, leaveAt: now }; }
       return c;
     });
     // A card that has slid out leaves the stack, and the window shrinks to the rest; while
@@ -239,7 +284,7 @@ export default class ToastCard extends View {
     if (changed) setShared(CARDS, list);
     for (const c of list) {
       if (c.removed) continue;
-      if (c.leaveAt || !c.hovered || now - c.born < ENTER) moving = true;
+      if (c.leaveAt || (!c.hovered && !c.sticky) || now - c.born < ENTER) moving = true;
       const terminal = c.action?.name === "agent.focus" ? c.action.args?.terminal : null;
       if (terminal && c.preview == null && !this.fetching.has(c.id)) {
         this.fetching.add(c.id);
@@ -256,30 +301,34 @@ export default class ToastCard extends View {
   card(c, t, now) {
     if (c.removed) return div().id("gap-" + c.id).w(WIDTH).h(HEIGHT).flex_none();
     const tone = TONES[c.tone] ?? TONES.info;
-    const color = t[tone.color] ?? t.accent;
+    const color = toneColor(t, tone);
     // Slides in from the right while fading in; slides back out while fading out.
     const enter = easeOut(Math.min(1, (now - c.born) / ENTER));
     const leave = c.leaveAt ? Math.min(1, (now - c.leaveAt) / LEAVE) : 0;
     const offset = SLIDE * (1 - enter) + SLIDE * leave * leave;
     const opacity = Math.max(0, Math.min(enter, 1 - leave));
-    // The countdown: full while held, else what is left of SHOW since the pointer left.
-    const left = c.hovered ? 1 : Math.max(0, 1 - (now - c.countFrom) / SHOW);
+    // The countdown: full while held (or for a card that stays), else what is left of
+    // SHOW since the pointer left.
+    const left = c.hovered || c.sticky ? 1 : Math.max(0, 1 - (now - c.countFrom) / SHOW);
+    const paused = c.hovered && !c.sticky;
     const text = c.preview || flatten(c.body);
     const lines = text ? wrapLines(text, (WIDTH - 30) * 0.97, TEXT, LINES) : [];
     const face = mix(t.popover, color, c.hovered ? 0.16 : 0.1) ?? t.popover;
     const path = c.leaveAt ? null : ring(left);
-    return div()
+    const card = div()
       .id("card-" + c.id)
-      .w(WIDTH).h(HEIGHT).flex_none()
+      .size_full()
       .relative()
-      .left(offset)
-      .opacity(opacity)
       .rounded(12)
       .overflow_hidden()
       .border(1)
       .border_color(t.border)
       .bg(face)
-      .shadow_lg()
+      // Lit from above: the face a shade lighter at the top, darker at the bottom, and a
+      // fine highlight along the top edge.
+      .child(globalThis.window.paint_path(FACE, Background.linear_gradient(180,
+        mix(face, t.foreground, 0.07) ?? face, mix(face, "#000000", 0.12) ?? face)).absolute().top(-1).left(-1).w(WIDTH).h(HEIGHT))
+      .child(globalThis.window.paint_path(HIGHLIGHT, tint(t.foreground, "2a") ?? t.border).absolute().top(-1).left(-1).w(WIDTH).h(HEIGHT))
       .cursor_pointer()
       // A press the mod doesn't stop would drag the window.
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -299,20 +348,36 @@ export default class ToastCard extends View {
             .text_color(t.popover).items_center().justify_center().child(tone.glyph))
           .child(div().flex_1().min_w(0).truncate().text_size(14).font_semibold().text_color(t.foreground).child(c.title))
           .child(div().flex_none().px(7).py(1).rounded(8).bg(tint(color, "2e") ?? t.raised)
-            .text_size(11).text_color(c.hovered ? t.foreground : color).child(c.hovered ? "暫停" : tone.word)))
+            .text_size(11).text_color(paused ? t.foreground : color).child(paused ? "暫停" : tone.word)))
         .child(v_flex().gap(1)
           .children(lines.map((line, i) => div().id("line-" + i).w_full().truncate().text_size(TEXT).line_height(1.3)
             .text_color(tint(t.foreground, "d0") ?? t.foreground).child(line)))))
       // The countdown runs around the card's border, over the plain 1 px one (an absolute
       // child sits inside that border, hence -1).
-      .when(Boolean(path), el => el.child(globalThis.window.paint_path(path, color).absolute().top(-1).left(-1).w(WIDTH).h(HEIGHT)));
+      // A card that stays has nothing to count down: its border breathes instead.
+      .when(Boolean(path), el => el.child(globalThis.window.paint_path(path, color).absolute().top(-1).left(-1).w(WIDTH).h(HEIGHT)
+        .when(Boolean(c.sticky) && !c.leaveAt, ring => ring.loop("opacity", { from: 0.35, to: 1, period: 1600 }))));
+    // The card, and for one that stays a round close button riding its top-left corner
+    // (outside the card, which clips what it holds).
+    return div().id("slot-" + c.id).relative().w(WIDTH).h(HEIGHT).flex_none()
+      .left(offset)
+      .opacity(opacity)
+      .children(SHADOW.map(s => globalThis.window.paint_path(s.path, "#000000" + s.alpha).absolute().top(-PAD).left(-PAD).w(WIDTH + PAD * 2).h(HEIGHT + PAD * 2)))
+      .child(card)
+      .when(Boolean(c.sticky), el => el.child(h_flex().id("close-" + c.id).absolute().top(-8).left(-8).size(22).rounded(11)
+        .bg(t.raised).border(1).border_color(t.border)
+        .items_center().justify_center().text_size(11).text_color(t.muted).cursor_pointer()
+        .hover(s => s.bg(mix(t.raised, t.foreground, 0.12) ?? t.hover).text_color(t.foreground))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); this.update(c.id, { leaveAt: Date.now(), hovered: false }); cx.notify(); })
+        .child("✕")));
   }
 
   render() {
     if (!this.p?.stack) return div();
     const t = theme(), now = Date.now();
     // Newest on top: the window grows upward, so cards already shown stay where they are.
-    return v_flex().id("toast-stack").size_full().gap(GAP).justify_end()
+    return v_flex().id("toast-stack").size_full().p(PAD).gap(GAP).justify_end()
       .children(cards().slice().reverse().map(c => this.card(c, t, now)));
   }
 }

@@ -45,7 +45,7 @@
       "id": "toast-card",
       "kind": "mod",
       "title": "通知卡片",
-      "description": "通知依狀態上色、顯示 agent 最新回覆（最多三行）和 5 秒倒數條；滑鼠停在卡片上就不關閉"
+      "description": "通知依狀態上色（和 Agents 側欄一致）、顯示 agent 最新回覆（最多三行），外框 5 秒倒數；滑鼠停住不關閉，「需要你」常駐到按 ✕"
     },
     {
       "id": "brand-bar",
