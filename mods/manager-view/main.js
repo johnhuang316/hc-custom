@@ -96,6 +96,11 @@ const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[
 const SECTION = { 4: "Pending", 3: "Done", 2: "Working", 1: "Idle" };
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working", 1: "idle" };
 
+// The terminal address (`t7`, `mac/t3`) in small dim text, unless the name already is it.
+function idTag(theme, address, name) {
+  return address && address !== name ? div().flex_none().text_size(10).text_color(theme.dim).child(address) : null;
+}
+
 function duration(ms) {
   const m = Math.floor(ms / 60000);
   if (m < 1) return "<1m";
@@ -369,6 +374,8 @@ export default class Agents extends View {
     const st = kidStatus(k, this.listed);
     const pic = icon(k.program, 14, t.foreground);
     const on = k.address === shown;
+    const name = this.displayName(k);
+    const tag = idTag(t, k.address, name);
     return this.hoverDetails(h_flex().id(`sub-${k.address}`), k, st, k.name || k.template || k.program?.name)
       .pl(39)
       .pr(8)
@@ -386,7 +393,8 @@ export default class Agents extends View {
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
-      .child(div().flex_1().truncate().text_color(statusColor(t, st)).child(this.search.label(this.displayName(k), t)))
+      .child(div().flex_1().truncate().text_color(statusColor(t, st)).child(this.search.label(name, t)))
+      .when(Boolean(tag), el => el.child(div().ml(6).flex_none().child(tag)))
       .child(this.status(t, { status: st }));
   }
 
@@ -559,8 +567,6 @@ export default class Agents extends View {
     const row = (a, i, subs = []) => {
       const pic = icon(a.program, 16, t.foreground);
       const more = detail.get(a.address);
-      // An agent on another machine (`vps/t7`) says which.
-      const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
       const term = terminalByAddress.get(a.address) ?? a;
       const name = this.displayName(term);
       const previousName = a.space_name ? [a.space_name, more].filter(Boolean).join(" · ") : label(a);
@@ -581,6 +587,7 @@ export default class Agents extends View {
           .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
       }
       const when = this.since(a);
+      const tag = idTag(t, a.address, name);
       const isPinned = a.pinned;
       const pin = div()
         .id(`pin-${a.address}`)
@@ -618,7 +625,7 @@ export default class Agents extends View {
             cx.notify();
           })).child(pic)))
         .child(div().flex_1().min_w(0).truncate().text_color(statusColor(t,a.status)).child(this.search.label(name, t)))
-        .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
+        .when(Boolean(tag), el => el.child(tag))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
         .when(this.hovered === a.address, el => el.child(pin))
         .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
