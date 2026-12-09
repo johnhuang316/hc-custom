@@ -297,6 +297,17 @@ export default class Files extends View {
     });
   }
 
+  // Folds every open folder; a selection inside one moves to its top-level folder.
+  collapseAll(cx) {
+    for (const folder of this.folders) this.entries.delete(folder);
+    this.folders = new Set();
+    const top = this.cursor?.split("/")[0];
+    if (top && top !== this.cursor) this.selectOnly(top);
+    else if (this.cursor) this.selectOnly(this.cursor);
+    this.treeScroll.scroll_to_item(0);
+    cx.notify();
+  }
+
   toggle(path, cx) {
     if (this.folders.has(path)) {
       for (const folder of [...this.folders]) if (folder === path || folder.startsWith(path + "/")) {
@@ -800,6 +811,8 @@ export default class Files extends View {
             : moving ? (this.moveTarget == null ? "拖到資料夾上" : "到 " + (this.moveTarget || this.root?.split(/[\\/]/).filter(Boolean).pop() || "/"))
             : this.selected?.size > 1 ? `已選 ${this.selection().length} 項 · yy 複製 · x 剪下 · dd 刪除 · Esc 取消`
             : this.root?.split(/[\\/]/).pop() ?? ""))
+        .when(!dragging && !moving && Boolean(this.root), el => el.child(action("files-collapse",
+          svg("mods/transfer-files/collapse-all.svg").size(14), "全部摺疊", cx => this.collapseAll(cx), t)))
         .when(!dragging && !moving && Boolean(this.root), el => el.child(action("files-new","＋","新增檔案（a）",() => this.askCreate("", false),t)))
         .when(!dragging && !moving && Boolean(this.root),el=>el.child(action("files-upload","上傳",isWindows() ? "選取 Windows 檔案" : "選取本機檔案",cx=>this.transfer("upload",parent,null,cx),t))))
       .when(Boolean(this.search.editing || this.search.message), el => el.child(this.search.bar(t)))
