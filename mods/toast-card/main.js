@@ -20,7 +20,7 @@ const STACK = "toast-card.stack";   // { overlay, beat }: the window drawing the
 const WIDTH = 380, HEIGHT = 104, GAP = 8, RIGHT = 14, BOTTOM = 36, MAX = 5; // BOTTOM clears the status bar
 const LINES = 3, TEXT = 12.5;
 const ENTER = 280, LEAVE = 200, SLIDE = 36, FRAME = 33;
-const RADIUS = 12, RING = 2; // the card's corners, and the countdown's stroke around them
+const RADIUS = 12, RING = 3; // the card's corners, and the countdown's stroke around them
 const easeOut = x => 1 - Math.pow(1 - x, 3);
 
 // Each status its own color (theme names) and word.
