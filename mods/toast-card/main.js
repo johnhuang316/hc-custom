@@ -9,7 +9,7 @@
 // changes the window is opened again at its new size, and that copy picks the cards up
 // from the shared list. Motion is worked out from the clock on every frame: the cards'
 // times live in the list, so a reopened window carries on where the last one was.
-import { View, div } from "gpui-kit";
+import { PathBuilder, View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, appHome, checking, closeOverlay, exec, hc, openOverlay, props, readTextFile, run, setShared, shared, terminals, theme } from "herdr";
 import { pythonCommand } from "./platform.js";
@@ -17,9 +17,10 @@ import { pythonCommand } from "./platform.js";
 const SHOW = 5000;
 const CARDS = "toast-card.cards";   // [{ id, title, body, level, action, tone, born, countFrom, hovered, leaveAt, preview }]
 const STACK = "toast-card.stack";   // { overlay, beat }: the window drawing them, and when it last ticked
-const WIDTH = 380, HEIGHT = 112, GAP = 8, RIGHT = 14, BOTTOM = 36, MAX = 5; // BOTTOM clears the status bar
+const WIDTH = 380, HEIGHT = 104, GAP = 8, RIGHT = 14, BOTTOM = 36, MAX = 5; // BOTTOM clears the status bar
 const LINES = 3, TEXT = 12.5;
 const ENTER = 280, LEAVE = 200, SLIDE = 36, FRAME = 33;
+const RADIUS = 12, RING = 2; // the card's corners, and the countdown's stroke around them
 const easeOut = x => 1 - Math.pow(1 - x, 3);
 
 // Each status its own color (theme names) and word.
@@ -53,6 +54,47 @@ function mix(base, over, share) {
   const a = rgb(base), b = rgb(over);
   if (!a || !b) return null;
   return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * share).toString(16).padStart(2, "0")).join("");
+}
+
+// The card's outline as points, clockwise from the middle of the top edge, the stroke's
+// centre RING/2 inside the edge and its corners as short chords. Built once per size.
+function outline(width, height) {
+  const inset = RING / 2, r = RADIUS - inset, steps = 8;
+  const x0 = inset, y0 = inset, x1 = width - inset, y1 = height - inset;
+  const points = [[width / 2, y0]];
+  const corner = (cx, cy, from) => {
+    for (let i = 1; i <= steps; i++) {
+      const a = from + (Math.PI / 2) * (i / steps);
+      points.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+    }
+  };
+  points.push([x1 - r, y0]); corner(x1 - r, y0 + r, -Math.PI / 2);
+  points.push([x1, y1 - r]); corner(x1 - r, y1 - r, 0);
+  points.push([x0 + r, y1]); corner(x0 + r, y1 - r, Math.PI / 2);
+  points.push([x0, y0 + r]); corner(x0 + r, y0 + r, Math.PI);
+  points.push([width / 2, y0]);
+  const lengths = [0];
+  for (let i = 1; i < points.length; i++) {
+    lengths.push(lengths[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+  }
+  return { points, lengths, total: lengths[lengths.length - 1] };
+}
+const OUTLINE = outline(WIDTH, HEIGHT);
+
+// The last `share` (0..1) of the outline: what is left of the countdown, the start
+// eaten away clockwise like a clock hand. Null when nothing is left.
+function ring(share) {
+  if (share <= 0.002) return null;
+  const { points, lengths, total } = OUTLINE;
+  const start = total * (1 - share);
+  let i = 1;
+  while (i < points.length - 1 && lengths[i] <= start) i++;
+  const k = (start - lengths[i - 1]) / ((lengths[i] - lengths[i - 1]) || 1);
+  const path = PathBuilder.stroke(RING).move_to(
+    points[i - 1][0] + (points[i][0] - points[i - 1][0]) * k,
+    points[i - 1][1] + (points[i][1] - points[i - 1][1]) * k);
+  for (; i < points.length; i++) path.line_to(points[i][0], points[i][1]);
+  return path.build();
 }
 
 // Markdown and line breaks flattened into one run of text.
@@ -221,6 +263,7 @@ export default class ToastCard extends View {
     const text = c.preview || flatten(c.body);
     const lines = text ? wrapLines(text, (WIDTH - 30) * 0.97, TEXT, LINES) : [];
     const face = mix(t.popover, color, c.hovered ? 0.16 : 0.1) ?? t.popover;
+    const path = c.leaveAt ? null : ring(left);
     return div()
       .id("card-" + c.id)
       .w(WIDTH).h(HEIGHT).flex_none()
@@ -246,20 +289,19 @@ export default class ToastCard extends View {
         if (c.action?.name) run(c.action.name, c.action.args ?? {});
         this.update(c.id, { leaveAt: Date.now(), hovered: false });
       })
-      .child(v_flex().relative().size_full()
-          .child(v_flex().flex_1().min_h(0).pl(14).pr(14).pt(11).pb(10).gap(4)
-            .child(h_flex().gap(8).items_center().h(20).flex_none()
-              .child(h_flex().size(18).flex_none().rounded(9).bg(color).text_size(11).font_semibold()
-                .text_color(t.popover).items_center().justify_center().child(tone.glyph))
-              .child(div().flex_1().min_w(0).truncate().text_size(14).font_semibold().text_color(t.foreground).child(c.title))
-              .child(div().flex_none().px(7).py(1).rounded(8).bg(tint(color, "2e") ?? t.raised)
-                .text_size(11).text_color(c.hovered ? t.foreground : color).child(c.hovered ? "暫停" : tone.word)))
-            .child(v_flex().gap(1)
-              .children(lines.map((line, i) => div().id("line-" + i).w_full().truncate().text_size(TEXT).line_height(1.3)
-                .text_color(tint(t.foreground, "d0") ?? t.foreground).child(line)))))
-          // The countdown, inset so it follows the card's rounded shape.
-          .child(div().mx(14).mb(12).h(3).flex_none().rounded(2).bg(tint(color, "30") ?? t.border)
-            .child(div().h_full().rounded(2).bg(color).w((WIDTH - 30) * left))));
+      .child(v_flex().size_full().pl(14).pr(14).pt(12).pb(10).gap(5)
+        .child(h_flex().gap(8).items_center().h(20).flex_none()
+          .child(h_flex().size(18).flex_none().rounded(9).bg(color).text_size(11).font_semibold()
+            .text_color(t.popover).items_center().justify_center().child(tone.glyph))
+          .child(div().flex_1().min_w(0).truncate().text_size(14).font_semibold().text_color(t.foreground).child(c.title))
+          .child(div().flex_none().px(7).py(1).rounded(8).bg(tint(color, "2e") ?? t.raised)
+            .text_size(11).text_color(c.hovered ? t.foreground : color).child(c.hovered ? "暫停" : tone.word)))
+        .child(v_flex().gap(1)
+          .children(lines.map((line, i) => div().id("line-" + i).w_full().truncate().text_size(TEXT).line_height(1.3)
+            .text_color(tint(t.foreground, "d0") ?? t.foreground).child(line)))))
+      // The countdown runs around the card's border, over the plain 1 px one (an absolute
+      // child sits inside that border, hence -1).
+      .when(Boolean(path), el => el.child(globalThis.window.paint_path(path, color).absolute().top(-1).left(-1).w(WIDTH).h(HEIGHT)));
   }
 
   render() {
