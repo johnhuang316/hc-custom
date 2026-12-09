@@ -97,9 +97,12 @@ const SECTION = { 4: "Pending", 3: "Done", 2: "Working", 1: "Idle" };
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working", 1: "idle" };
 
 // The terminal address (`t7`, `mac/t3`) in small dim text, unless the name already is it.
-function idTag(theme, address, name) {
-  return address && address !== name ? div().flex_none().text_size(10).text_color(theme.dim).child(address) : null;
+function idTag(theme, address, name, search) {
+  return address && address !== name ? div().flex_none().text_size(10).text_color(theme.dim).child(search.label(address, theme)) : null;
 }
+
+// Search text for a row: name and address, split by a newline the one-line query can't contain.
+const searchText = (name, address) => address && address !== name ? name + "\n" + address : name;
 
 function duration(ms) {
   const m = Math.floor(ms / 60000);
@@ -375,7 +378,7 @@ export default class Agents extends View {
     const pic = icon(k.program, 14, t.foreground);
     const on = k.address === shown;
     const name = this.displayName(k);
-    const tag = idTag(t, k.address, name);
+    const tag = idTag(t, k.address, name, this.search);
     return this.hoverDetails(h_flex().id(`sub-${k.address}`), k, st, k.name || k.template || k.program?.name)
       .pl(39)
       .pr(8)
@@ -511,10 +514,10 @@ export default class Agents extends View {
     const withKids = (a, i, group) => {
       const subs = collapsed ? [] : this.tree(all, a.address);
       const r = this.navRow(row(a, i, subs), t, {id:a.address, address:a.address, parent:group, branch:subs.length > 0,
-        text:this.displayName(terminalByAddress.get(a.address) ?? a)});
+        text:searchText(this.displayName(terminalByAddress.get(a.address) ?? a), a.address)});
       if (this.folded.has(a.address)) return [r];
       return [r, ...subs.map(s => this.navRow(this.subRow(t, s, shown, Boolean(a.pinned)), t,
-        {id:"sub-"+a.address+"-"+s.t.address,address:s.t.address,parent:a.address,text:this.displayName(s.t)}))];
+        {id:"sub-"+a.address+"-"+s.t.address,address:s.t.address,parent:a.address,text:searchText(this.displayName(s.t), s.t.address)}))];
     };
 
     // The fold chevron; folded, the count too, colored by the most urgent one.
@@ -587,7 +590,7 @@ export default class Agents extends View {
           .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
       }
       const when = this.since(a);
-      const tag = idTag(t, a.address, name);
+      const tag = idTag(t, a.address, name, this.search);
       const isPinned = a.pinned;
       const pin = div()
         .id(`pin-${a.address}`)
