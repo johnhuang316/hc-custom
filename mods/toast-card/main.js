@@ -127,16 +127,18 @@ function roundRect(x, y, w, h, r) {
     .line_to(x, y + r).arc_to(r, r, 0, false, true, x + r, y).close().build();
 }
 
-// A soft shadow under a card, drawn in a box PAD larger on every side: rings of faint
-// black, each a little wider, shifted down (the gpui shadows are too faint on a dark
-// theme to read), and a tight contact shadow right under the edge.
+// A soft blue glow round a card, drawn in a box PAD larger on every side: rings of faint
+// light blue (the sidebar's Working blue), each a little wider and barely shifted down,
+// and a tighter ring hugging the edge. gpui's own shadows are black and too faint on a
+// dark theme to read.
+const GLOW = "#86BFFF";
 const SHADOW = (() => {
   const layers = [];
   for (let i = 0; i < 6; i++) {
     const spread = 2 + i * 2.6;
-    layers.push({ path: roundRect(PAD - spread, PAD - spread + 8, WIDTH + spread * 2, HEIGHT + spread * 2 - 6, RADIUS + spread), alpha: "1a" });
+    layers.push({ path: roundRect(PAD - spread, PAD - spread + 3, WIDTH + spread * 2, HEIGHT + spread * 2 - 2, RADIUS + spread), alpha: "05" });
   }
-  layers.push({ path: roundRect(PAD - 1, PAD + 1, WIDTH + 2, HEIGHT + 2, RADIUS + 1), alpha: "4d" });
+  layers.push({ path: roundRect(PAD - 1, PAD + 1, WIDTH + 2, HEIGHT + 2, RADIUS + 1), alpha: "10" });
   return layers;
 })();
 // The card's face inside its 1 px border, for a top-to-bottom shading, and a highlight
@@ -367,7 +369,7 @@ export default class ToastCard extends View {
     return div().id("slot-" + c.id).relative().w(WIDTH).h(HEIGHT).flex_none()
       .left(offset)
       .opacity(opacity)
-      .children(SHADOW.map(s => globalThis.window.paint_path(s.path, "#000000" + s.alpha).absolute().top(-PAD).left(-PAD).w(WIDTH + PAD * 2).h(HEIGHT + PAD * 2)))
+      .children(SHADOW.map(s => globalThis.window.paint_path(s.path, GLOW + s.alpha).absolute().top(-PAD).left(-PAD).w(WIDTH + PAD * 2).h(HEIGHT + PAD * 2)))
       .child(card)
       .when(Boolean(c.sticky), el => el.child(h_flex().id("close-" + c.id).absolute().top(-8).left(-8).size(22).rounded(11)
         .bg(t.raised).border(1).border_color(t.border)
