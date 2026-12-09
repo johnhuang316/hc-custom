@@ -88,6 +88,8 @@ macOS 沿用同一組 Ctrl／Ctrl+Shift 鍵位，只在 Files 檔案視窗多綁
 - Files 面板有焦點時：`a` 新增（結尾加 `/` 建立資料夾，可輸入 `a/b/c.txt`）、`r` 或 F2 改名、`yy` 複製、`x` 剪下、`p` 貼上到選取的資料夾（選到檔案時貼到它所在的資料夾）、`dd` 或 Delete 刪除（Enter 確認）。
 - Files 的選取：單擊選中、雙擊開啟（資料夾展開）、點 › 展開資料夾；Shift+單擊或 Shift+j／k 選一段範圍、Ctrl+單擊（macOS 用 Cmd+單擊）加選；多選後 `yy`／`x`／`dd`、右鍵選單和拖曳都會一起處理，`p`（或 `pp`）貼上一次，Esc 取消多選。
 - Files 標題列的「全部摺疊」圖示（在根目錄名稱旁）會一次收起所有展開的資料夾，選取會移到最上層的資料夾。
+- Files 的 fzf：Ctrl+P（或標題列的放大鏡）用檔名找檔案，Ctrl+F 用內文關鍵字找（ripgrep，邊打邊搜，右側預覽捲到符合的那一行）。選中後 Enter 在檔案視窗開啟、Ctrl-V 用 Vim 開（內文搜尋會跳到該行）、Ctrl-R 在 Files 樹中定位、Esc 取消。會略過 .git、node_modules、dist、build 等資料夾；命令面板也有這兩個項目。
+  需要 fzf 和 ripgrep：安裝 Files 時，安裝器會列出缺少的工具並詢問是否安裝（Windows 用 winget、macOS 用 Homebrew；`-InstallTools`／`--install-tools` 直接安裝，`-SkipTools`／`--skip-tools` 略過）。fzf 在 space 所在的機器上執行，遠端機器（例如透過 SSH 的 Mac）也要裝這兩個工具，沒裝時按 Ctrl+P 會顯示安裝指令。
 - 檔案視窗：`i` 編輯、Ctrl+S 儲存（macOS 另可用 Cmd+S）、Ctrl+Q 或「完成」結束編輯、`v` 用 Vim 開、Esc 關閉視窗（沒在編輯時）。Vim 用 `:wq` 存檔離開、`:q!` 不存離開，離開後浮窗自動關閉。
 
 ## 套件內容

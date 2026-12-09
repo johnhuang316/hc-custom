@@ -14,6 +14,7 @@
   .\install.ps1 -Mods manager-view,tab-sort       # just these (and what they need)
   .\install.ps1 -All -Exclude fonts               # everything except fonts
   .\install.ps1 -Mods tab-sort -DryRun            # show the plan, change nothing
+  .\install.ps1 -All -InstallTools                # also install missing tools (fzf, rg) without asking
 #>
 [CmdletBinding()]
 param(
@@ -25,7 +26,9 @@ param(
     [switch]$OverwriteKeys,
     [switch]$SkipFonts,
     [switch]$SkipIcons,
-    [switch]$SkipLayout
+    [switch]$SkipLayout,
+    [switch]$InstallTools,
+    [switch]$SkipTools
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,6 +44,27 @@ $byId = @{}
 foreach ($c in $components) { $byId[$c.id] = $c }
 
 # ---------------------------------------------------------------- helpers
+
+# A command-line tool: on PATH, or where winget put it (a new PATH entry
+# reaches only shells started after the install).
+function Find-Tool([string]$name) {
+    $command = Get-Command $name -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    $winget = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet"
+    $link = Join-Path $winget "Links\$name.exe"
+    if (Test-Path -LiteralPath $link) { return $link }
+    $found = Get-ChildItem -LiteralPath (Join-Path $winget "Packages") -Recurse -Filter "$name.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found) { return $found.FullName }
+    return $null
+}
+
+function Find-Winget {
+    $command = Get-Command winget -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    $path = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\winget.exe"
+    if (Test-Path -LiteralPath $path) { return $path }
+    return $null
+}
 
 function Test-Installed($c) {
     switch ($c.kind) {
@@ -267,7 +291,30 @@ if ($conflicts.Count) {
     if (-not $replace) { Write-Host "保留你原本的設定，略過這些按鍵（加 -OverwriteKeys 可覆蓋）。" -ForegroundColor DarkGray }
 }
 
+# Outside tools the chosen components use (fzf, rg): say what is missing and what
+# for, and install with winget only once the person agrees (or -InstallTools).
+$missingTools = @()
+foreach ($c in $chosen) {
+    foreach ($tool in @($c.tools)) {
+        if ($tool -and -not (Find-Tool $tool.name) -and -not ($missingTools | Where-Object { $_.name -eq $tool.name })) { $missingTools += $tool }
+    }
+}
+$installTools = $false
+if ($missingTools.Count) {
+    Write-Host ""
+    Write-Host "這些功能需要另外安裝的工具，這台電腦還沒有：" -ForegroundColor Yellow
+    foreach ($tool in $missingTools) { Write-Host ("  - {0,-4} {1}（winget：{2}）" -f $tool.name, $tool.purpose, $tool.winget) }
+    if ($SkipTools) { $installTools = $false }
+    elseif ($InstallTools) { $installTools = $true }
+    elseif ($interactive -and -not $DryRun) { $installTools = (Read-Host "要現在用 winget 安裝嗎？[Y/n]") -notmatch "^(n|no)$" }
+    if (-not $installTools -and -not $DryRun) {
+        Write-Host "先略過；其他功能不受影響。之後可以執行：" -ForegroundColor DarkGray
+        foreach ($tool in $missingTools) { Write-Host "  winget install --id $($tool.winget) -e" -ForegroundColor DarkGray }
+    }
+}
+
 if ($DryRun) {
+    if ($missingTools.Count) { Write-Host ("DryRun：缺少 {0}，實際安裝時會詢問是否用 winget 安裝。" -f (($missingTools | ForEach-Object { $_.name }) -join "、")) }
     Write-Host ""
     Write-Host ("DryRun：會合併 {0} 個按鍵（{1} 個衝突{2}），沒有變更任何檔案。" -f $bindings.Count, $conflicts.Count, $(if ($replace) { "，會覆蓋" } else { "，會略過" }))
     return
@@ -321,6 +368,22 @@ foreach ($c in $chosen | Where-Object kind -eq "mod") {
     }
 }
 if ($failed.Count) { throw ("Herdr mod checks failed: " + ($failed -join ", ")) }
+
+if ($installTools) {
+    $winget = Find-Winget
+    if (-not $winget) {
+        Write-Host "找不到 winget（可從 Microsoft Store 安裝「應用程式安裝程式」），請手動安裝：" -ForegroundColor Yellow
+        foreach ($tool in $missingTools) { Write-Host "  $($tool.name)：https://winget.run/pkg/$($tool.winget -replace '\.', '/')" }
+    } else {
+        foreach ($tool in $missingTools) {
+            Write-Host ""
+            Write-Host "安裝 $($tool.name)（$($tool.winget)）…" -ForegroundColor Cyan
+            & $winget install --id $tool.winget -e --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
+            if (Find-Tool $tool.name) { Write-Host "  $($tool.name) 已安裝" -ForegroundColor Green }
+            else { Write-Host "  $($tool.name) 安裝失敗，請稍後手動執行：winget install --id $($tool.winget) -e" -ForegroundColor Red }
+        }
+    }
+}
 
 Write-Host ""
 Write-Host "已安裝到 $appHome" -ForegroundColor Green

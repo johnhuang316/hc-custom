@@ -4,5 +4,17 @@
   "cloned_from": {
     "name": "files",
     "version": "0.1.18"
-  }
+  },
+  "palette": [
+    {
+      "title": "Files：用檔名找檔案（fzf）",
+      "command": "transfer-files.find",
+      "words": "fzf find file 找檔案"
+    },
+    {
+      "title": "Files：用內文找檔案（fzf + ripgrep）",
+      "command": "transfer-files.grep",
+      "words": "fzf grep rg 搜尋 內文"
+    }
+  ]
 }

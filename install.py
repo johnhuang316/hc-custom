@@ -15,6 +15,7 @@ import argparse
 import copy
 import curses
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -233,6 +234,15 @@ def check_mod(c):
     return result.returncode == 0
 
 
+# Command-line tools: on PATH, or where Homebrew puts them (a GUI-started shell
+# may not have those on PATH).
+TOOL_DIRS = ["/opt/homebrew/bin", "/usr/local/bin", str(Path.home() / ".local/bin")]
+
+
+def find_tool(name):
+    return shutil.which(name, path=os.pathsep.join([os.environ.get("PATH", "")] + TOOL_DIRS))
+
+
 def split_ids(values):
     return [i for v in values or [] for i in v.split(",") if i]
 
@@ -246,6 +256,8 @@ def parse_args():
     p.add_argument("--dry-run", action="store_true", help="show the plan, change nothing")
     p.add_argument("--overwrite-keys", action="store_true", help="replace key bindings you already set to something else")
     p.add_argument("--skip-icons", action="store_true", help="don't install the Files Material icons")
+    p.add_argument("--install-tools", action="store_true", help="install missing tools (fzf, rg) without asking")
+    p.add_argument("--skip-tools", action="store_true", help="don't install missing tools")
     return p.parse_args()
 
 
@@ -296,7 +308,31 @@ def main():
         if not replace:
             print("保留你原本的設定，略過這些按鍵（加 --overwrite-keys 可覆蓋）。")
 
+    # Outside tools the chosen components use (fzf, rg): say what is missing and what
+    # for, and install with Homebrew only once the person agrees (or --install-tools).
+    missing = []
+    for c in chosen:
+        for tool in c.get("tools", []):
+            if not find_tool(tool["name"]) and all(t["name"] != tool["name"] for t in missing):
+                missing.append(tool)
+    install_tools = False
+    if missing:
+        print("\n這些功能需要另外安裝的工具，這台電腦還沒有：")
+        for tool in missing:
+            print(f"  - {tool['name']:<4} {tool['purpose']}（Homebrew：{tool['brew']}）")
+        if args.skip_tools:
+            install_tools = False
+        elif args.install_tools:
+            install_tools = True
+        elif interactive and not args.dry_run:
+            install_tools = input("要現在用 Homebrew 安裝嗎？[Y/n] ").strip().lower() not in ("n", "no")
+        if not install_tools and not args.dry_run:
+            print("先略過；其他功能不受影響。之後可以執行：")
+            print("  brew install " + " ".join(t["brew"] for t in missing))
+
     if args.dry_run:
+        if missing:
+            print(f"Dry run：缺少 {'、'.join(t['name'] for t in missing)}，實際安裝時會詢問是否用 Homebrew 安裝。")
         print(f"\nDry run：會合併 {len(bindings)} 個按鍵（{len(conflicts)} 個衝突，{'會覆蓋' if replace else '會略過'}），沒有變更任何檔案。")
         return
 
@@ -326,6 +362,17 @@ def main():
     failed = [c["id"] for c in chosen if c["kind"] == "mod" and not check_mod(c)]
     if failed:
         sys.exit(f"Herdr mod checks failed: {', '.join(failed)}")
+
+    if install_tools:
+        brew = find_tool("brew")
+        if not brew:
+            print("\n找不到 Homebrew（https://brew.sh），請先安裝後執行：")
+            print("  brew install " + " ".join(t["brew"] for t in missing))
+        else:
+            for tool in missing:
+                print(f"\n安裝 {tool['name']}（brew install {tool['brew']}）…")
+                subprocess.run([brew, "install", tool["brew"]])
+                print(f"  {tool['name']} " + ("已安裝" if find_tool(tool["name"]) else f"安裝失敗，請稍後手動執行：brew install {tool['brew']}"))
 
     print(f"\n已安裝到 {HOME}")
     if BACKUP_DIR.exists():
