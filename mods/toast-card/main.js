@@ -17,7 +17,7 @@ import { pythonCommand } from "./platform.js";
 const SHOW = 5000;
 const CARDS = "toast-card.cards";   // [{ id, title, body, level, action, tone, born, countFrom, hovered, leaveAt, preview }]
 const STACK = "toast-card.stack";   // { overlay, beat }: the window drawing them, and when it last ticked
-const WIDTH = 380, HEIGHT = 100, GAP = 8, RIGHT = 14, BOTTOM = 36, MAX = 5; // BOTTOM clears the status bar
+const WIDTH = 380, HEIGHT = 112, GAP = 8, RIGHT = 14, BOTTOM = 36, MAX = 5; // BOTTOM clears the status bar
 const LINES = 3, TEXT = 12.5;
 const ENTER = 280, LEAVE = 200, SLIDE = 36, FRAME = 33;
 const easeOut = x => 1 - Math.pow(1 - x, 3);
@@ -44,6 +44,15 @@ function tint(color, alpha) {
   if (!m) return null;
   const rgb = m[1].length === 3 ? m[1].replace(/./g, c => c + c) : m[1];
   return "#" + rgb + alpha;
+}
+
+// `base` with `share` (0..1) of `over` mixed in, as one opaque color: a tinted card
+// background with no square layer poking past its rounded corners. Null if unparseable.
+function mix(base, over, share) {
+  const rgb = c => { const m = /^#([0-9a-f]{6})/i.exec(tint(c, "") ?? ""); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
+  const a = rgb(base), b = rgb(over);
+  if (!a || !b) return null;
+  return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * share).toString(16).padStart(2, "0")).join("");
 }
 
 // Markdown and line breaks flattened into one run of text.
@@ -210,19 +219,19 @@ export default class ToastCard extends View {
     // The countdown: full while held, else what is left of SHOW since the pointer left.
     const left = c.hovered ? 1 : Math.max(0, 1 - (now - c.countFrom) / SHOW);
     const text = c.preview || flatten(c.body);
-    const lines = text ? wrapLines(text, (WIDTH - 34) * 0.97, TEXT, LINES) : [];
-    const wash = tint(color, c.hovered ? "38" : "26");
+    const lines = text ? wrapLines(text, (WIDTH - 30) * 0.97, TEXT, LINES) : [];
+    const face = mix(t.popover, color, c.hovered ? 0.16 : 0.1) ?? t.popover;
     return div()
       .id("card-" + c.id)
       .w(WIDTH).h(HEIGHT).flex_none()
       .relative()
       .left(offset)
       .opacity(opacity)
-      .rounded(10)
+      .rounded(12)
       .overflow_hidden()
       .border(1)
-      .border_color(tint(color, "66") ?? t.border)
-      .bg(t.popover)
+      .border_color(t.border)
+      .bg(face)
       .shadow_lg()
       .cursor_pointer()
       // A press the mod doesn't stop would drag the window.
@@ -237,11 +246,8 @@ export default class ToastCard extends View {
         if (c.action?.name) run(c.action.name, c.action.args ?? {});
         this.update(c.id, { leaveAt: Date.now(), hovered: false });
       })
-      .when(Boolean(wash), el => el.child(div().absolute().left(0).top(0).size_full().bg(wash)))
-      .child(h_flex().relative().size_full()
-        .child(div().w(4).h_full().flex_none().bg(color))
-        .child(v_flex().flex_1().min_w(0).h_full()
-          .child(v_flex().flex_1().min_h(0).pl(12).pr(14).pt(10).pb(6).gap(4)
+      .child(v_flex().relative().size_full()
+          .child(v_flex().flex_1().min_h(0).pl(14).pr(14).pt(11).pb(10).gap(4)
             .child(h_flex().gap(8).items_center().h(20).flex_none()
               .child(h_flex().size(18).flex_none().rounded(9).bg(color).text_size(11).font_semibold()
                 .text_color(t.popover).items_center().justify_center().child(tone.glyph))
@@ -251,8 +257,9 @@ export default class ToastCard extends View {
             .child(v_flex().gap(1)
               .children(lines.map((line, i) => div().id("line-" + i).w_full().truncate().text_size(TEXT).line_height(1.3)
                 .text_color(tint(t.foreground, "d0") ?? t.foreground).child(line)))))
-          .child(div().w_full().h(3).flex_none().bg(tint(color, "30") ?? t.border)
-            .child(div().h_full().bg(color).w((WIDTH - 4) * left)))));
+          // The countdown, inset so it follows the card's rounded shape.
+          .child(div().mx(14).mb(12).h(3).flex_none().rounded(2).bg(tint(color, "30") ?? t.border)
+            .child(div().h_full().rounded(2).bg(color).w((WIDTH - 30) * left))));
   }
 
   render() {
