@@ -43,6 +43,9 @@ keys = "Enter 開啟 · Ctrl-V 用 Vim · Ctrl-R 在 Files 定位 · Esc 取消"
 common = ["--layout=reverse", "--height=100%", "--info=inline-right", "--expect=ctrl-r,ctrl-v"]
 env = dict(os.environ)
 env.pop("FZF_DEFAULT_COMMAND", None)
+# Herdr's terminals on Windows carry NO_COLOR=1, which turns fzf (and rg's
+# --color=always output) monochrome; this is an interactive color terminal.
+env.pop("NO_COLOR", None)
 if nt:
     # fzf runs reload／preview commands with $SHELL, which Herdr sets to Windows
     # PowerShell; the commands below are cmd.exe's, fzf's default without it.
