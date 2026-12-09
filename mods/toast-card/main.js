@@ -134,9 +134,9 @@ const SHADOW = (() => {
   const layers = [];
   for (let i = 0; i < 6; i++) {
     const spread = 2 + i * 2.6;
-    layers.push({ path: roundRect(PAD - spread, PAD - spread + 8, WIDTH + spread * 2, HEIGHT + spread * 2 - 6, RADIUS + spread), alpha: "30" });
+    layers.push({ path: roundRect(PAD - spread, PAD - spread + 8, WIDTH + spread * 2, HEIGHT + spread * 2 - 6, RADIUS + spread), alpha: "1a" });
   }
-  layers.push({ path: roundRect(PAD - 1, PAD + 1, WIDTH + 2, HEIGHT + 2, RADIUS + 1), alpha: "8c" });
+  layers.push({ path: roundRect(PAD - 1, PAD + 1, WIDTH + 2, HEIGHT + 2, RADIUS + 1), alpha: "4d" });
   return layers;
 })();
 // The card's face inside its 1 px border, for a top-to-bottom shading, and a highlight
