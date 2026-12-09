@@ -56,47 +56,51 @@ function mix(base, over, share) {
   return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * share).toString(16).padStart(2, "0")).join("");
 }
 
-// The card's outline as points, clockwise from the middle of the top edge, the stroke's
-// centre RING/2 inside the edge and its corners as short chords. Built once per size.
+// The card's outline, clockwise from the top-right corner: straight edges and
+// true arcs, the stroke's centre RING/2 inside the edge so its outer side follows the
+// card's RADIUS corners exactly.
 function outline(width, height) {
-  const inset = RING / 2, r = RADIUS - inset, steps = 8;
+  const inset = RING / 2, r = RADIUS - inset;
   const x0 = inset, y0 = inset, x1 = width - inset, y1 = height - inset;
-  const points = [[width / 2, y0]];
-  const corner = (cx, cy, from) => {
-    for (let i = 1; i <= steps; i++) {
-      const a = from + (Math.PI / 2) * (i / steps);
-      points.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
-    }
+  const segments = [];
+  // Start halfway round the top-right corner, at its apex.
+  let at = [x1 - r + r * Math.cos(-Math.PI / 4), y0 + r + r * Math.sin(-Math.PI / 4)];
+  const line = to => { segments.push({ from: at, to, length: Math.hypot(to[0] - at[0], to[1] - at[1]) }); at = to; };
+  // A turn of `sweep` radians about (cx, cy) starting at angle `from` (y points down,
+  // so increasing angles run clockwise).
+  const arc = (cx, cy, from, sweep = Math.PI / 2) => {
+    const to = [cx + r * Math.cos(from + sweep), cy + r * Math.sin(from + sweep)];
+    segments.push({ from: at, to, center: [cx, cy], start: from, sweep, length: r * sweep });
+    at = to;
   };
-  points.push([x1 - r, y0]); corner(x1 - r, y0 + r, -Math.PI / 2);
-  points.push([x1, y1 - r]); corner(x1 - r, y1 - r, 0);
-  points.push([x0 + r, y1]); corner(x0 + r, y1 - r, Math.PI / 2);
-  points.push([x0, y0 + r]); corner(x0 + r, y0 + r, Math.PI);
-  points.push([width / 2, y0]);
-  const lengths = [0];
-  for (let i = 1; i < points.length; i++) {
-    lengths.push(lengths[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
-  }
-  return { points, lengths, total: lengths[lengths.length - 1] };
+  arc(x1 - r, y0 + r, -Math.PI / 4, Math.PI / 4);
+  line([x1, y1 - r]); arc(x1 - r, y1 - r, 0);
+  line([x0 + r, y1]); arc(x0 + r, y1 - r, Math.PI / 2);
+  line([x0, y0 + r]); arc(x0 + r, y0 + r, Math.PI);
+  line([x1 - r, y0]); arc(x1 - r, y0 + r, -Math.PI / 2, Math.PI / 4);
+  return { segments, r, total: segments.reduce((sum, s) => sum + s.length, 0) };
 }
 const OUTLINE = outline(WIDTH, HEIGHT);
 
-// The last `share` (0..1) of the outline: what is left of the countdown, the start
+// The last `share` (0..1) of the outline: what is left of the countdown, its start
 // eaten away clockwise like a clock hand. Null when nothing is left.
 function ring(share) {
   if (share <= 0.002) return null;
-  const { points, lengths, total } = OUTLINE;
-  const start = total * (1 - share);
-  let i = 1;
-  while (i < points.length - 1 && lengths[i] <= start) i++;
-  const k = (start - lengths[i - 1]) / ((lengths[i] - lengths[i - 1]) || 1);
-  const path = PathBuilder.stroke(RING).move_to(
-    points[i - 1][0] + (points[i][0] - points[i - 1][0]) * k,
-    points[i - 1][1] + (points[i][1] - points[i - 1][1]) * k);
-  for (; i < points.length; i++) path.line_to(points[i][0], points[i][1]);
+  const { segments, r, total } = OUTLINE;
+  let skip = total * (1 - share), i = 0;
+  while (i < segments.length - 1 && skip >= segments[i].length) skip -= segments[i++].length;
+  const s = segments[i], k = Math.min(1, skip / (s.length || 1));
+  const start = s.center
+    ? [s.center[0] + r * Math.cos(s.start + k * s.sweep), s.center[1] + r * Math.sin(s.start + k * s.sweep)]
+    : [s.from[0] + (s.to[0] - s.from[0]) * k, s.from[1] + (s.to[1] - s.from[1]) * k];
+  const path = PathBuilder.stroke(RING).move_to(start[0], start[1]);
+  for (; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg.center) path.arc_to(r, r, 0, false, true, seg.to[0], seg.to[1]);
+    else path.line_to(seg.to[0], seg.to[1]);
+  }
   return path.build();
 }
-
 // Markdown and line breaks flattened into one run of text.
 function flatten(text) {
   return String(text ?? "")
