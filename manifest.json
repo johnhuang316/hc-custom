@@ -42,6 +42,12 @@
       }
     },
     {
+      "id": "toast-card",
+      "kind": "mod",
+      "title": "通知卡片",
+      "description": "通知依狀態上色（和 Agents 側欄一致）、顯示 agent 最新回覆（最多三行），外框 5 秒倒數；滑鼠停住不關閉，「需要你」常駐到按 ✕"
+    },
+    {
       "id": "brand-bar",
       "kind": "mod",
       "title": "側欄頂列",
@@ -60,19 +66,35 @@
       "id": "transfer-files",
       "kind": "mod",
       "title": "Files 面板",
-      "description": "檔案樹：新增、改名、複製、搬移、刪除；檔案在獨立視窗開啟，可簡單編輯（i、Ctrl+S、Ctrl+Q）或用 Vim 開（v）；拖放上傳、下載、Material 圖示、Vim 搜尋",
+      "description": "檔案樹：單擊選取、雙擊開啟、多選；新增、改名、複製、搬移、刪除；fzf 找檔案（Ctrl+P）與內文（Ctrl+F）；檔案在獨立視窗開啟，可簡單編輯或用 Vim 開；拖放上傳、下載、Material 圖示",
       "keys": {
         "mod:transfer-files": {
           "ctrl-w": "transfer-files.navigate",
           "ctrl-s": "transfer-files.save",
-          "ctrl-q": "transfer-files.done"
+          "ctrl-q": "transfer-files.done",
+          "ctrl-p": "transfer-files.find",
+          "ctrl-f": "transfer-files.grep"
         }
       },
       "keys_macos": {
         "mod:transfer-files": {
           "cmd-s": "transfer-files.save"
         }
-      }
+      },
+      "tools": [
+        {
+          "name": "fzf",
+          "purpose": "Files 的 Ctrl+P：用檔名模糊搜尋檔案",
+          "winget": "junegunn.fzf",
+          "brew": "fzf"
+        },
+        {
+          "name": "rg",
+          "purpose": "Files 的 Ctrl+F：用內文關鍵字找檔案（ripgrep）",
+          "winget": "BurntSushi.ripgrep.MSVC",
+          "brew": "ripgrep"
+        }
+      ]
     },
     {
       "id": "herdr-name-tabs",
@@ -175,7 +197,8 @@
         "navigable-changes",
         "transfer-files",
         "herdr-name-tabs",
-        "brand-bar"
+        "brand-bar",
+        "toast-card"
       ]
     },
     {

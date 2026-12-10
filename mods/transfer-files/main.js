@@ -5,7 +5,8 @@ import { PanelSearch } from "./panel-search.js";
 import { listEnds } from "./list-ends.js";
 import { materialIcon } from "./material-theme.js";
 import { fileOp, checkNewName, checkRename, joinPath } from "./ops.js";
-import { isWindows, isWindowsPath, pythonCommand } from "./platform.js";
+import { isWindows, isWindowsPath, pythonCommand, findVim } from "./platform.js";
+import { runFinder } from "./finder.js";
 import { FileViewer, VIEWERS, PONG, viewerKey, WINDOW, windowKey } from "./viewer.js";
 import { CLIP, post, takeRequest, overlayClosed, openName, openConfirm, openMenu, initOverlay, renderOverlay } from "./ops-ui.js";
 import { appHome, checking, spaces, panes, focused, exec, hc, pickFiles, pickFolder, watchFolder, theme, settings, window, nextCommand, openOverlay, run, props, shared, setShared } from "herdr";
@@ -142,6 +143,8 @@ export default class Files extends View {
           const index = this.navRows.findIndex(row => row.path === this.cursor);
           if (index >= 0) this.treeScroll.scroll_to_item(index);
           ctx.notify();
+        } else if (command === "find" || command === "grep") {
+          this.find(command === "find" ? "files" : "grep", ctx);
         } else if (command === "request") {
           const request = takeRequest();
           if (!request) continue;
@@ -297,6 +300,17 @@ export default class Files extends View {
     });
   }
 
+  // Folds every open folder; a selection inside one moves to its top-level folder.
+  collapseAll(cx) {
+    for (const folder of this.folders) this.entries.delete(folder);
+    this.folders = new Set();
+    const top = this.cursor?.split("/")[0];
+    if (top && top !== this.cursor) this.selectOnly(top);
+    else if (this.cursor) this.selectOnly(this.cursor);
+    this.treeScroll.scroll_to_item(0);
+    cx.notify();
+  }
+
   toggle(path, cx) {
     if (this.folders.has(path)) {
       for (const folder of [...this.folders]) if (folder === path || folder.startsWith(path + "/")) {
@@ -316,6 +330,46 @@ export default class Files extends View {
       }
     }
     cx.notify();
+  }
+
+  // fzf: pick a file by name ("files") or by its text ("grep"), then open it in its
+  // window, in Vim (at the matching line), or reveal it in the tree.
+  find(mode, cx) {
+    const context = this.context;
+    if (this.viewer || props()?.ui || this.finding || !context?.cwd) return;
+    this.finding = true;
+    cx.spawn(async ctx => {
+      try {
+        const pick = await runFinder(mode, context.cwd, context.on ?? null, ms => ctx.sleep(ms));
+        if (!pick || !this.current(context)) return;
+        if (pick.key === "ctrl-r") await this.reveal(pick.path, context);
+        else if (pick.key === "ctrl-v") await this.openVimAt(pick.path, pick.line, context);
+        else this.openFile(pick.path, ctx);
+      } catch (error) {
+        if (this.current(context)) context.transferStatus = "fzf：" + (error?.message ?? error);
+      } finally { this.finding = false; ctx.notify(); }
+    });
+  }
+
+  // Expands the folders above `path` and selects it.
+  async reveal(path, context) {
+    for (let p = parentOf(path); p; p = parentOf(p)) this.folders.add(p);
+    await this.reloadTree(context);
+    if (!this.current(context)) return;
+    this.selectOnly(path);
+    context.reveal = path;
+    this.panelFocus.focus();
+  }
+
+  // Vim on the file's machine, at `line` when there is one, in Herdr's peek.
+  async openVimAt(path, line, context) {
+    const vim = await findVim(context.on ?? null);
+    const full = fullPath(context, path);
+    const r = await hc(["run", "--bg", "--rm", "--no-parent", "--no-notify", ...(context.on ? ["--on", context.on] : []),
+      "--cwd", context.cwd, "--label", "herdr.files-vim=1", "--", vim, ...(line ? ["+" + line] : []), full]);
+    if (r.code !== 0) throw new Error(r.stderr.trim() || "無法啟動 Vim");
+    const address = JSON.parse(r.stdout).address;
+    run("terminal.peek", { terminal: address });
   }
 
   // Opens a file in its own window over the work area (viewer.js); one window per file.
@@ -800,6 +854,10 @@ export default class Files extends View {
             : moving ? (this.moveTarget == null ? "拖到資料夾上" : "到 " + (this.moveTarget || this.root?.split(/[\\/]/).filter(Boolean).pop() || "/"))
             : this.selected?.size > 1 ? `已選 ${this.selection().length} 項 · yy 複製 · x 剪下 · dd 刪除 · Esc 取消`
             : this.root?.split(/[\\/]/).pop() ?? ""))
+        .when(!dragging && !moving && Boolean(this.root), el => el.child(action("files-fzf",
+          svg("mods/transfer-files/search.svg").size(14), "找檔案 Ctrl+P · 搜內文 Ctrl+F（fzf）", cx => this.find("files", cx), t)))
+        .when(!dragging && !moving && Boolean(this.root), el => el.child(action("files-collapse",
+          svg("mods/transfer-files/collapse-all.svg").size(14), "全部摺疊", cx => this.collapseAll(cx), t)))
         .when(!dragging && !moving && Boolean(this.root), el => el.child(action("files-new","＋","新增檔案（a）",() => this.askCreate("", false),t)))
         .when(!dragging && !moving && Boolean(this.root),el=>el.child(action("files-upload","上傳",isWindows() ? "選取 Windows 檔案" : "選取本機檔案",cx=>this.transfer("upload",parent,null,cx),t))))
       .when(Boolean(this.search.editing || this.search.message), el => el.child(this.search.bar(t)))

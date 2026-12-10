@@ -69,6 +69,7 @@ python3 install.py --all --overwrite-keys --skip-icons
 - transfer-files 使用 Cursor 的 Material Icon Theme 5.40.0 圖示對應。
 - transfer-files 可以新增、改名、複製、剪下、貼上、刪除檔案和資料夾：用右鍵選單、把項目拖到資料夾上搬移，或用下方的 Vim 按鍵。本機和遠端機器都可用（需要 Python 3）；刪除前會確認，刪除後無法復原。
 - 在 transfer-files 點檔案（或按 `l`／Enter）會在畫面中央開一個檔案視窗，可以拖著標題列移動。`i` 用內建編輯器修改、Ctrl+S 儲存、Ctrl+Q 或「完成」結束編輯；`v` 改用真正的 Vim 開同一個檔案（在 Herdr 的 peek 浮窗裡，可以直接打字；本機用 Git for Windows 的 Vim，遠端用該機器的 vim），`:wq` 離開後浮窗自動關閉。存檔前會檢查檔案是否在你編輯時被別人改過，原本的 CRLF／LF 會保留。
+- toast-card 是通知卡片（manager-workspace 版面已啟用；其他版面在根節點加 `"toast": "toast-card"`）：右下角 380×104 的卡片，從右側滑入，新的在最上面，有陰影和上亮下暗的立體感。顏色和 Agents 側欄一致（需要你＝Pending 琥珀金、進行中＝Working 藍、完成＝Done 綠、閒置＝Idle 紫、錯誤＝紅；注意＝青、通知＝灰）。agent 的通知會顯示它最新的一段回覆（Claude Code、Codex，最多三行，超過用 …）。卡片外框就是倒數：狀態色的邊框從右上角開始順時針消失，5 秒後關閉；滑鼠停在卡片上就不關閉、邊框回滿，其他卡片關閉時它也不會移動，移開後重新倒數 5 秒。「需要你」的卡片不會自己消失（邊框改成呼吸閃爍），用左上角的 ✕ 關閉。點卡片會跳到那個 agent。
 - herdr-name-tabs 顯示 Herdr 名稱並支援重新命名。
 - pane-direction 實作 Ctrl+W 後的 pane 導覽與分割。
 - tab-sort 用 j/k 選取，Shift+j/k 排序，並可重新命名和複製名稱。
@@ -87,6 +88,9 @@ macOS 沿用同一組 Ctrl／Ctrl+Shift 鍵位，只在 Files 檔案視窗多綁
 - terminal 選取模式使用原生 Vim 動作、Ctrl+F、Ctrl+B、yy 和 Esc。
 - Files 面板有焦點時：`a` 新增（結尾加 `/` 建立資料夾，可輸入 `a/b/c.txt`）、`r` 或 F2 改名、`yy` 複製、`x` 剪下、`p` 貼上到選取的資料夾（選到檔案時貼到它所在的資料夾）、`dd` 或 Delete 刪除（Enter 確認）。
 - Files 的選取：單擊選中、雙擊開啟（資料夾展開）、點 › 展開資料夾；Shift+單擊或 Shift+j／k 選一段範圍、Ctrl+單擊（macOS 用 Cmd+單擊）加選；多選後 `yy`／`x`／`dd`、右鍵選單和拖曳都會一起處理，`p`（或 `pp`）貼上一次，Esc 取消多選。
+- Files 標題列的「全部摺疊」圖示（在根目錄名稱旁）會一次收起所有展開的資料夾，選取會移到最上層的資料夾。
+- Files 的 fzf：Ctrl+P（或標題列的放大鏡）用檔名找檔案，Ctrl+F 用內文關鍵字找（ripgrep，邊打邊搜，右側預覽捲到符合的那一行）。選中後 Enter 在檔案視窗開啟、Ctrl-V 用 Vim 開（內文搜尋會跳到該行）、Ctrl-R 在 Files 樹中定位、Esc 取消。會略過 .git、node_modules、dist、build 等資料夾；命令面板也有這兩個項目。
+  需要 fzf 和 ripgrep：安裝 Files 時，安裝器會列出缺少的工具並詢問是否安裝（Windows 用 winget、macOS 用 Homebrew；`-InstallTools`／`--install-tools` 直接安裝，`-SkipTools`／`--skip-tools` 略過）。fzf 在 space 所在的機器上執行，遠端機器（例如透過 SSH 的 Mac）也要裝這兩個工具，沒裝時按 Ctrl+P 會顯示安裝指令。
 - 檔案視窗：`i` 編輯、Ctrl+S 儲存（macOS 另可用 Cmd+S）、Ctrl+Q 或「完成」結束編輯、`v` 用 Vim 開、Esc 關閉視窗（沒在編輯時）。Vim 用 `:wq` 存檔離開、`:q!` 不存離開，離開後浮窗自動關閉。
 
 ## 套件內容
