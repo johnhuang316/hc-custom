@@ -255,6 +255,15 @@ export default class ToastCard extends View {
       };
       // An agent that needs you stays until it is closed (✕ or a click).
       card.sticky = card.tone === "blocked";
+      // The same notice again (Herdr repeats some, e.g. "Layout changed elsewhere") renews the
+      // card already showing it, counted, instead of stacking a copy.
+      const same = kept.find(c => !c.removed && c.title === card.title && c.body === card.body
+        && c.level === card.level && JSON.stringify(c.action) === JSON.stringify(card.action));
+      if (same) {
+        setShared(CARDS, list.map(c => c.id === same.id ? { ...c, countFrom: now, repeat: (c.repeat ?? 1) + 1 } : c));
+        closeOverlay(p.overlay);
+        return;
+      }
       setShared("toast-card.reposts", null); // left by an earlier version
       // Past MAX the oldest card goes, but not one still waiting for you.
       const next = [...kept, card];
@@ -354,6 +363,7 @@ export default class ToastCard extends View {
           .child(h_flex().size(18).flex_none().rounded(9).bg(color).text_size(11).font_semibold()
             .text_color(t.popover).items_center().justify_center().child(tone.glyph))
           .child(div().flex_1().min_w(0).truncate().text_size(14).font_semibold().text_color(t.foreground).child(c.title))
+          .when((c.repeat ?? 1) > 1, el => el.child(div().flex_none().text_size(11).font_semibold().text_color(t.muted).child("×" + c.repeat)))
           .child(div().flex_none().px(7).py(1).rounded(8).bg(tint(color, "2e") ?? t.raised)
             .text_size(11).text_color(paused ? t.foreground : color).child(paused ? "暫停" : tone.word)))
         .child(v_flex().gap(1)
